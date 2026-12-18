@@ -353,7 +353,8 @@ let view='home';
 const FB=[];const KS={};const ptr=new Map();
 function flash(m,kind,dur){const k=KS[m]||(KS[m]={});k.kind=kind;k.a=1;k.until=dur?T+dur:0}
 const TR=[];
-function rec(m,ok,want){TR.push({m,ok,want});if(TR.length>200)TR.shift();
+let PK=null;
+function rec(m,ok,want){PK={m,ok,t:T};TR.push({m,ok,want});if(TR.length>200)TR.shift();
  const l=$('#txl'),e=$('#txe');if(e)e.remove();
  const c=document.createElement('span');c.className='ch new'+(ok===1?' ok':ok===0?' no':'');
  c.textContent=nm(m);if(ok===0&&want!=null){const sm=document.createElement('small');sm.textContent='not '+nm(want);c.appendChild(sm)}
@@ -502,7 +503,7 @@ function targets(sc){if(!sc||sc.mode=='demo')return[];const out=[];
 function drawKeys(sc){
  const top=L.hitY,bot=L.bot,H=bot-top,tg=new Set(targets(sc).map(n=>n.m)),pulse=.5+.5*Math.sin(T*6);
  ctx.fillStyle='#01040d';ctx.fillRect(L.x,top,L.w,H);
- const down=m=>{for(const p of ptr.values())if(p.m==m)return 1;for(const k in held)if(held[k].m==m)return 1;const k=KS[m];return k&&(k.kind=='demo'&&k.until>T||k.kind!='miss'&&k.kind!='demo'&&k.a>.55)?1:0};
+ const down=m=>{for(const p of ptr.values())if(p.m==m)return 1;for(const k in held)if(held[k].m==m)return 1;if(pkOn(m))return 1;const k=KS[m];return k&&(k.kind=='demo'&&k.until>T||k.kind!='miss'&&k.kind!='demo'&&k.a>.55)?1:0};
  for(const m of L.whites){const p=L.pos[m],dn=down(m),k=KS[m];const y0=top+(dn?3:0),x=p.x+1,w=p.w-2;
   ctx.fillStyle='#8f9cc0';rr(x,top,w,H,[0,0,8,8]);ctx.fill();
   const g=ctx.createLinearGradient(0,top,0,bot);g.addColorStop(0,'#c3cde6');g.addColorStop(.1,'#eef2fc');g.addColorStop(1,dn?'#dfe7f8':'#ffffff');ctx.fillStyle=g;rr(x,y0,w,H-(dn?3:7),[0,0,7,7]);ctx.fill();
@@ -522,7 +523,24 @@ function drawKeys(sc){
   if(dn){ctx.fillStyle='rgba(77,163,255,.6)';rr(p.x,y0,p.w,h,[0,0,5,5]);ctx.fill()}
   if(k&&k.a>.25&&k.kind!='miss'&&!tg.has(m)&&p.w>12){ctx.fillStyle='#fff';ctx.font=`700 ${Math.min(13,p.w*.5)|0}px Outfit,sans-serif`;ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(pc(m),p.x+p.w/2,y0+h-16)}
   if(tg.has(m)&&p.w>12){ctx.fillStyle='#fff';ctx.font=`700 ${Math.min(15,p.w*.5)|0}px Outfit,sans-serif`;ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(pc(m),p.x+p.w/2,y0+h-16)}}
- const sh=ctx.createLinearGradient(0,top,0,top+12);sh.addColorStop(0,'rgba(0,0,0,.55)');sh.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=sh;ctx.fillRect(L.x,top,L.w,12)}
+ const sh=ctx.createLinearGradient(0,top,0,top+12);sh.addColorStop(0,'rgba(0,0,0,.55)');sh.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=sh;ctx.fillRect(L.x,top,L.w,12);
+ drawPlayed()}
+/* the key you just played: stays pressed and pulses (red wrong, green right, blue free play) */
+const pkLife=()=>PK?(PK.ok===0?2.2:1.3):0;
+function pkOn(m){return PK&&PK.m==m&&view!='home'&&T-PK.t<pkLife()}
+function drawPlayed(){if(!PK||view=='home'||!L)return;const age=T-PK.t,life=pkLife();if(age>life)return;
+ const m=PK.m,p=L.pos[m],c=PK.ok===0?[255,80,105]:PK.ok===1?[60,220,135]:[120,190,255],rgb=a=>`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+ const fade=Math.min(1,(life-age)/.45),pulse=.5+.5*Math.cos(age*11),top=L.hitY,H=L.bot-top;
+ ctx.save();ctx.globalAlpha=fade;
+ if(p){const kh=(p.b?L.bh:H)-4,y0=top+(p.b?0:3);
+  ctx.fillStyle=rgb(.5+.3*pulse);rr(p.x+1,y0,p.w-2,kh,[0,0,6,6]);ctx.fill();
+  ctx.strokeStyle=rgb(1);ctx.lineWidth=3;rr(p.x+2.5,y0+1.5,p.w-5,kh-3,[0,0,5,5]);ctx.stroke();
+  if(age<.7&&!RM){const r=age/.7;ctx.strokeStyle=rgb(.85*(1-r));ctx.lineWidth=2.5;rr(p.x-r*16,y0-r*10,p.w+r*32,kh+r*12,8);ctx.stroke()}
+  if(p.w>12){const lab=p.b&&p.w<30?pc(m):nm(m);ctx.fillStyle='#fff';ctx.font=`800 ${Math.min(p.b?15:19,p.w*(p.b?.5:.42))|0}px Outfit,sans-serif`;ctx.textAlign='center';ctx.textBaseline='bottom';
+   ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=4;ctx.fillText(lab,p.x+p.w/2,p.b?y0+kh-10:L.bot-30);ctx.shadowBlur=0}}
+ else{const left=m<L.lo,lab=left?'◀ '+nm(m):nm(m)+' ▶';ctx.font='700 15px Outfit,sans-serif';const tw=ctx.measureText(lab).width+18,x=left?L.x+8:L.x+L.w-8-tw,y=top+8;
+  ctx.fillStyle=rgb(.55+.35*pulse);rr(x,y,tw,28,14);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(lab,x+tw/2,y+14)}
+ ctx.restore()}
 
 function step(dt){
  for(let i=PS.length-1;i>=0;i--){const p=PS[i];p.vy+=520*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt/p.d;if(p.l<=0)PS.splice(i,1)}
