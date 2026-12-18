@@ -310,42 +310,109 @@ async function micOn(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('none');
   const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
   M.an=ac.createAnalyser();M.an.fftSize=2048;ac.createMediaStreamSource(st).connect(M.an);
-  M.buf=new Float32Array(2048);M.sr=ac.sampleRate;M.on=true;setMic('on');toast('Listening. Play a note on your piano.');
+  M.buf=new Float32Array(2048);M.sr=ac.sampleRate;
+  // feed the detector exact 28 ms steps straight from the audio stream, so it doesn't depend on the screen's frame rate
+  try{if(ac.audioWorklet&&window.AudioWorkletNode){
+   const src=`class Tap extends AudioWorkletProcessor{constructor(o){super();this.n=2048;this.h=o.processorOptions.hop;this.r=new Float32Array(this.n);this.w=0;this.c=0}
+    process(ins){const x=ins[0]&&ins[0][0];if(!x)return true;const r=this.r,n=this.n;
+     for(let k=0;k<x.length;k++){r[this.w]=x[k];this.w=(this.w+1)%n;if(++this.c>=this.h){this.c=0;const o=new Float32Array(n);o.set(r.subarray(this.w));o.set(r.subarray(0,this.w),n-this.w);this.port.postMessage(o,[o.buffer])}}
+     return true}}registerProcessor('tap',Tap)`;
+   const url=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));await ac.audioWorklet.addModule(url);
+   const tap=new AudioWorkletNode(ac,'tap',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{hop:Math.round(ac.sampleRate*.028)}});
+   ac.createMediaStreamSource(st).connect(tap);const z=ac.createGain();z.gain.value=0;tap.connect(z);z.connect(ac.destination);
+   tap.port.onmessage=e=>frameIn(e.data);M.tap=tap}}catch(e){M.tap=null}
+  M.on=true;setMic('on');toast('Listening. Play a note on your piano.');
  }catch(e){setMic('blocked');show('#sMic')}}
 function setMic(s){M.state=s;for(const el of[$('#micA'),$('#micB')])el.dataset.s=s;
  $('#micT').textContent=s=='on'?'Microphone is listening':s=='blocked'?'Microphone blocked here':'Turn on the microphone';
  $('#micS').textContent=s=='on'?'Play your piano and each note is checked as you go':s=='blocked'?'Tap the on-screen keys instead, or open the standalone copy':'Listens to a real piano and checks each note you play';
  $('#hear').textContent=s=='on'?'…':s=='blocked'?'Blocked':'Off';
  $('#tmsg').hidden=s=='on'}
-function makeDet(sr){
- const D={noise:.004,tf:[],rr:[],ev:-99,i:0,cur:null,quiet:0};
- return function(x,strict){
-  const i=D.i++;let r=0;for(let k=0;k<x.length;k++)r+=x[k]*x[k];r=Math.sqrt(r/x.length);
-  D.noise=r<D.noise?D.noise*.85+r*.15:D.noise*.998+r*.002;
-  const gate=Math.max(.006,D.noise*2.5),pr=D.rr.length?D.rr[D.rr.length-1]:0;
-  let mf=null,c=0,f=0;
-  if(r>gate){const y=yin(x,sr);if(y&&y.f>50&&y.f<1500){mf=69+12*Math.log2(y.f/440);c=y.c;f=y.f}}
-  D.tf.push(mf!=null&&c>(strict?.85:.8)?mf:null);D.rr.push(r);if(D.tf.length>8){D.tf.shift();D.rr.shift()}
-  const out={r,f,mf,end:false,hit:null,tune:null};
-  if(r<gate){if(++D.quiet>3&&D.cur!==null){D.cur=null;out.end=true}}else D.quiet=0;
-  if(r>gate*1.4&&r>pr*1.5){D.ev=i;if(D.cur!==null){D.cur=null;out.end=true}}
-  const n=strict?4:2,w=D.tf.slice(-n),rw=D.rr.slice(-n);
-  if(w.length<n||w.some(v=>v==null))return out;
-  const avg=w.reduce((a,b)=>a+b,0)/n,note=Math.round(avg),spread=Math.max(...w)-Math.min(...w);
-  if(spread>=(strict?.12:.4)||Math.abs(avg-note)>=(strict?.4:.5))return out;
-  out.tune=note;out.cents=(avg-note)*100;
-  if(note===D.cur)return out;
-  if(strict){if(i-n+1<D.ev&&i-D.ev<n-1)return out;
-   const pv=D.tf[D.tf.length-n-1],att=i-D.ev<=n+1;
-   if(!att&&pv!=null&&Math.abs(pv-note)<.6)return out;
-   if(rw[n-1]<rw[1]*.5)return out;
-   for(let k=2;k<n;k++)if(rw[k]>rw[k-1]*1.015)return out;
-   if(rw[n-1]>rw[1]*.985)return out}
-  if(D.cur!==null)out.end=true;D.cur=note;out.hit=note;return out}}
+/* piano note detector: a note counts only after a sharp attack (one burst of new sound, already near full
+   loudness) followed by a steady pitch. Talking swells into each syllable and its pitch wanders, so it is ignored. */
+function makeFFT(n) {
+  const lv = Math.log2(n) | 0, rev = new Uint32Array(n), cs = new Float32Array(n / 2), sn = new Float32Array(n / 2);
+  for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < lv; b++)r |= ((i >> b) & 1) << (lv - 1 - b); rev[i] = r }
+  for (let i = 0; i < n / 2; i++) { cs[i] = Math.cos(2 * Math.PI * i / n); sn[i] = -Math.sin(2 * Math.PI * i / n) }
+  return (re, im) => {
+    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t } }
+    for (let size = 2; size <= n; size <<= 1) {
+      const h = size >> 1, st = n / size;
+      for (let i = 0; i < n; i += size) for (let j = 0, k = 0; j < h; j++, k += st) {
+        const a = i + j, b = a + h, tr = re[b] * cs[k] - im[b] * sn[k], ti = re[b] * sn[k] + im[b] * cs[k];
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti
+      }
+    }
+  }
+}
+function makeDet(sr) {
+  const N = 2048, fft = makeFFT(N), win = new Float32Array(N), re = new Float32Array(N), im = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const kMax = Math.min(N / 2 - 1, Math.round(6000 / (sr / N)));
+  let prev = new Float32Array(kMax + 1), cur = new Float32Array(kMax + 1), plin = new Float32Array(kMax + 1), clin = new Float32Array(kMax + 1), add = new Float32Array(kMax + 1);
+  const bin = sr / N;
+  // pitch of the sound that just appeared: harmonic sum over the positive spectral difference
+  function newPitch() { let best = null, bs = 0; for (let m = 36; m <= 96; m++) { const f0 = 440 * 2 ** ((m - 69) / 12); let sc = 0; for (let h = 1; h <= 8; h++) { const b = h * f0 / bin; if (b >= kMax - 1) break; const k = Math.round(b); sc += Math.max(add[k - 1], add[k], add[k + 1]) / h ** .25 } if (sc > bs) { bs = sc; best = m } } return best }
+  const D = { noise: .004, i: 0, fr: [], cur: null, quiet: 0, on: null, lastOn: -99, sfh: [] };
+  return function (x, strict) {
+    const i = D.i++;
+    let r = 0; for (let k = 0; k < N; k++) r += x[k] * x[k]; r = Math.sqrt(r / N);
+    D.noise = r < D.noise ? D.noise * .85 + r * .15 : D.noise * .998 + r * .002;
+    const gate = Math.max(.006, D.noise * 2.5);
+    // spectral flux on log-magnitude (onset strength)
+    for (let k = 0; k < N; k++) { re[k] = (x[k] || 0) * win[k]; im[k] = 0 }
+    fft(re, im);
+    let sf = 0;
+    for (let k = 2; k <= kMax; k++) { const a = Math.hypot(re[k], im[k]) / N, m = Math.log(1 + 1000 * a); cur[k] = m; clin[k] = a; const d = m - prev[k]; if (d > 0) sf += d }
+    let t = prev; prev = cur; cur = t;
+    // pitch
+    let mf = null, c = 0, f = 0;
+    if (r > gate) { const y = yin(x, sr); if (y && y.f > 50 && y.f < 1500) { mf = 69 + 12 * Math.log2(y.f / 440); c = y.c; f = y.f } }
+    const fr = { r, sf, fp: null, mf: mf != null && c > (strict ? .82 : .78) ? mf : null }; D.fr.push(fr); if (D.fr.length > 16) D.fr.shift();
+    const out = { r, f, mf, end: false, hit: null, tune: null };
+    if (r < gate) { if (++D.quiet > 3 && D.cur !== null) { D.cur = null; out.end = true } } else D.quiet = 0;
+    // adaptive onset threshold: well above the recent typical flux
+    const hist = D.sfh.slice(-10).sort((a, b) => a - b), med = hist.length ? hist[hist.length >> 1] : 0;
+    D.sfh.push(sf); if (D.sfh.length > 20) D.sfh.shift();
+    const L = D.fr.length;
+    const strong = r > gate && sf > Math.max(med * 1.8 + 2, 6);
+    if (strong) {
+      const fresh = !(D.on && i - D.on.e <= 2);
+      if (fresh || sf > D.on.sf) { for (let k = 2; k <= kMax; k++) add[k] = Math.max(0, clin[k] - plin[k]); const fp = newPitch();
+        if (!fresh) { D.on.sf = sf; D.on.fp = fp } else if (i - D.lastOn > 2) D.on = { e: i, sf, fp, pre: L > 1 ? D.fr[L - 2].r : 0 } }
+      D.lastOn = i }
+    t = plin; plin = clin; clin = t;
+    // steady tuner reading (no note event)
+    const tw = D.fr.slice(-3).map(q => q.mf);
+    if (tw.every(v => v != null)) { const a = (tw[0] + tw[1] + tw[2]) / 3, n = Math.round(a); if (Math.max(...tw) - Math.min(...tw) < .3 && Math.abs(a - n) < .45) { out.tune = n; out.cents = (a - n) * 100 } }
+    // a note is only accepted shortly after an attack
+    const on = D.on; if (!on) return out;
+    const age = i - on.e;
+    if (age > 6) { D.on = null; return out }
+    const n = strict ? 3 : 2; if (age + 1 < n) return out;
+    const w = D.fr.slice(-n);
+    let note = null;
+    if (w.every(q => q.mf != null)) { const ms = w.map(q => q.mf), avg = ms.reduce((a, b) => a + b, 0) / n, nn = Math.round(avg), spread = Math.max(...ms) - Math.min(...ms);
+      if (spread < (strict ? .2 : .4) && Math.abs(avg - nn) < .45) note = nn }
+    // a ringing older note can make the overall pitch read low; the new sound's own pitch wins then
+    if (on.fp != null && note != null && note <= on.fp - 7) note = on.fp;
+    if (note == null) return out;
+    if (strict) {
+      // piano: one sharp burst of new sound, already near full loudness; a voice swells into each syllable
+      const seg = D.fr.slice(L - 1 - age), rs = seg.map(q => q.r), pk = Math.max(...rs);
+      // an attack can straddle two analysis frames, so judge it over the first two together
+      if (seg.length > 2 && seg[2].sf > on.sf * .2) return out;
+      if (pk > rs[Math.min(1, rs.length - 1)] * 1.18) return out;
+      if (rs[rs.length - 1] > pk * 1.02) return out;
+    }
+    D.on = null; if (D.cur !== null) out.end = true; D.cur = note; out.hit = note; return out
+  }
+}
 let DET=null;
 function detect(now){
- if(!M.on||now-M.lt<28)return;M.lt=now;
- const x=M.buf;M.an.getFloatTimeDomainData(x);
+ if(!M.on||M.tap||now-M.lt<28)return;M.lt=now;
+ M.an.getFloatTimeDomainData(M.buf);frameIn(M.buf)}
+function frameIn(x){if(!M.on)return;
  if(!DET)DET=makeDet(M.sr);
  const o=DET(x,S.voice!==false);M.rms=o.r;
  if(o.end)micEnd();
@@ -375,7 +442,7 @@ class Game{
   if(this.mode=='learn'){const n=N[this.idx];if(!n)return;
    if(match(n.m)){n.st=1;n.hT=T;this.idx++;this.hits++;this.streak++;this.score+=(this.clean?100:50)+Math.min(this.streak,20)*5;fxHit(n.m,this.clean?'Perfect':'Got it');this.clean=true;rec(m,1)}
    else{this.wrong++;this.streak=0;this.clean=false;fxBad(m,n.m);rec(m,0,n.m)}}
-  else{const p=this.pos-(src=='mic'?(S.voice!==false?.17:.08):0);let best=null,bd=9;
+  else{const p=this.pos-(src=='mic'?(S.voice!==false?.14:.08):0);let best=null,bd=9;
    for(let i=this.idx;i<N.length;i++){const n=N[i];if(n.t-p>WIN)break;if(n.st||!match(n.m))continue;const d=Math.abs(n.t-p);if(d<=WIN&&d<bd){bd=d;best=n}}
    if(best){best.st=1;best.hT=T;this.hits++;this.streak++;const pf=bd<.09;this.score+=Math.round((pf?300:150)*(1+Math.min(this.streak,30)/30));fxHit(best.m,pf?'Perfect':'Good');rec(m,1)}
    else{this.wrong++;this.streak=0;let w=null;for(let i=this.idx;i<N.length;i++){if(!N[i].st){w=N[i];break}}const wm=w&&Math.abs(w.t-p)<1.2?w.m:null;fxBad(m,wm);rec(m,0,wm)}}
