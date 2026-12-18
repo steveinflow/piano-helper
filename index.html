@@ -126,6 +126,7 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:0}
 @keyframes star{from{transform:scale(.3) rotate(-30deg)}to{transform:scale(1)}}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:12px 18px;border-radius:999px;background:rgba(10,24,70,.95);border:1px solid var(--line);font-size:15px;max-width:90vw;text-align:center;opacity:0;transition:opacity .3s;pointer-events:none}
 #toast.on{opacity:1}
+@media (max-width:480px){#hear{display:none}.ttl b{font-size:15px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.bigstars svg.on{transform:none}}
 </style>
 </head>
@@ -162,6 +163,7 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:0}
   </div>
   <button class="mic" id="micA" data-s="off"><span class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></span><span><b id="micT">Turn on the microphone</b><span id="micS">Listens to a real piano and checks each note you play</span></span></button>
   <button class="go" id="start">Start lesson</button>
+  <button class="sec" id="trans">Play and transcribe</button>
   <button class="sec" id="free">Free play and tuner</button>
   <p class="note">Songs are public domain melodies, arranged for one hand. Keyboard shortcuts on a computer: A W S E D F T G Y H U J K.</p>
  </div>
@@ -181,6 +183,7 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:0}
   <div class="ttl"><b id="title">Ode to Joy</b><div class="bar"><i id="prog"></i></div></div>
   <div class="sc" id="scbox"><b id="score">0</b><span id="streak">streak 0</span></div>
   <button class="mp" id="micB" data-s="off" aria-label="Microphone"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><span class="lvl" id="lvl"><i></i><i></i><i></i><i></i></span><span id="hear">Off</span></button>
+  <button class="mp" id="tCopy" hidden>Copy</button><button class="mp" id="tClear" hidden>Clear</button>
   <button class="ic" id="fs" aria-label="Full screen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   <button class="ic" id="pause" aria-label="Pause"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
  </div>
@@ -190,7 +193,7 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:0}
 
 <div class="sheet" id="sRes" hidden><div class="card"><div class="bigstars" id="bstars"></div><div id="acc">0%</div><p id="rMsg">notes right</p><div class="stats" id="stats"></div><div class="rtx" id="rtx"></div><div class="acts"><button class="go" id="again">Play again</button><button class="sec" id="rSongs">Choose another song</button></div></div></div>
 
-<div class="sheet" id="sMic" hidden><div class="card"><h3>Microphone not available here</h3><p>This viewer doesn't give pages access to the microphone, so listening can't start in this window. Every song still works with the on-screen keys.</p><p>To have it listen to a real piano, open the standalone copy of this page from a normal https web address in Chrome and allow the microphone when asked.</p><div class="acts"><button class="go" id="micOk">Use the on-screen keys</button></div></div></div>
+<div class="sheet" id="sMic" hidden><div class="card"><h3>Microphone is blocked</h3><p>Listening couldn't start. In Chrome, tap the icon left of the web address, open Permissions, and allow the microphone for this site, then reload. Every song still works with the on-screen keys.</p><p>Inside the Claude app the microphone is always blocked; open https://steveinflow.github.io/piano-helper/ in Chrome instead.</p><div class="acts"><button class="go" id="micOk">Use the on-screen keys</button></div></div></div>
 
 <div id="toast" role="status"></div>
 
@@ -362,12 +365,12 @@ function demoGame(){const g=new Game(byId(S.song),'demo',1);g.pos=-.5;return g}
 let G=null,HD=demoGame(),DV=[];
 
 /* view + input */
-let view='home';
+let view='home',REC=false;
 const FB=[];const KS={};const ptr=new Map();
 function flash(m,kind,dur){const k=KS[m]||(KS[m]={});k.kind=kind;k.a=1;k.until=dur?T+dur:0}
 const TR=[];
 let PK=null;
-function rec(m,ok,want){PK={m,ok,t:T};TR.push({m,ok,want});if(TR.length>200)TR.shift();
+function rec(m,ok,want){PK={m,ok,t:T};TR.push({m,ok,want});if(TR.length>2000)TR.shift();
  const l=$('#txl'),e=$('#txe');if(e)e.remove();
  const c=document.createElement('span');c.className='ch new'+(ok===1?' ok':ok===0?' no':'');
  c.textContent=nm(m);if(ok===0&&want!=null){const sm=document.createElement('small');sm.textContent='not '+nm(want);c.appendChild(sm)}
@@ -526,9 +529,9 @@ function drawKeys(sc){
   if(tg.has(m)){ctx.fillStyle=`rgba(60,140,255,${.35+.25*pulse})`;rr(x,y0,w,H-7,[0,0,7,7]);ctx.fill()}
   if(k&&k.a>0){ctx.fillStyle=k.kind=='bad'?`rgba(255,90,110,${k.a*.8})`:k.kind=='miss'?`rgba(120,130,160,${k.a*.5})`:`rgba(77,163,255,${k.a*.75})`;rr(x,y0,w,H-7,[0,0,7,7]);ctx.fill()}
   if(dn){ctx.fillStyle='rgba(77,163,255,.45)';rr(x,y0,w,H-3,[0,0,7,7]);ctx.fill()}
-  const hot=k&&k.a>.25&&k.kind!='miss';
+  const hot=!REC&&k&&k.a>.25&&k.kind!='miss';
   if(hot&&p.w>14){ctx.fillStyle=k.kind=='bad'?'#7a0a1c':'#0a2a8a';ctx.font=`700 ${Math.min(16,p.w*.42)|0}px Outfit,sans-serif`;ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(nm(m),p.x+p.w/2,bot-34)}
-  const lab=tg.has(m)||(S.names&&(view=='free'||m%12==0||sc&&sc.mode!='demo'));
+  const lab=tg.has(m)||(REC?m%12==0:S.names&&(view=='free'||m%12==0||sc&&sc.mode!='demo'));
   if(lab&&p.w>16){const big=tg.has(m);ctx.fillStyle=big?'#0a2a8a':'rgba(30,45,90,.6)';ctx.font=`${big?700:600} ${Math.min(big?20:13,p.w*.45)|0}px Outfit,sans-serif`;ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(m%12==0&&!big?nm(m):pc(m),p.x+p.w/2,bot-12)}}
  for(const m of L.blacks){const p=L.pos[m],dn=down(m),k=KS[m];const h=L.bh-(dn?2:0),y0=top;
   ctx.fillStyle='rgba(0,0,0,.35)';rr(p.x+2,y0,p.w,h+4,[0,0,5,5]);ctx.fill();
@@ -614,12 +617,12 @@ function hud(){
  if(view!='play'||!G)return;
  $('#prog').style.width=Math.max(0,Math.min(100,G.pos/G.end*100))+'%';
  $('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Listen and watch':'streak '+G.streak}
-function tunerShow(m){if(view!='free')return;$('#tn').textContent=nm(m);$('#tf').textContent=M.f.toFixed(1)+' Hz · '+(M.cents>0?'+':'')+Math.round(M.cents)+' cents';$('#needle').style.transform=`translateX(${Math.max(-50,Math.min(50,M.cents))/50*(($('.meter').clientWidth/2)-6)}px)`}
+function tunerShow(m){if(view!='free'||REC)return;$('#tn').textContent=nm(m);$('#tf').textContent=M.f.toFixed(1)+' Hz · '+(M.cents>0?'+':'')+Math.round(M.cents)+' cents';$('#needle').style.transform=`translateX(${Math.max(-50,Math.min(50,M.cents))/50*(($('.meter').clientWidth/2)-6)}px)`}
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
 function show(s){$(s).hidden=false}function hide(s){$(s).hidden=true}
 let wl=null;async function wake(){try{wl=await navigator.wakeLock?.request('screen')}catch(e){}}
 
-function setView(v){view=v;$('#home').hidden=v!='home';$('#play').hidden=v=='home';$('#tuner').hidden=v!='free';$('#scbox').hidden=v=='free';$('#pause').hidden=v=='free';LK='';
+function setView(v){view=v;if(v!='free')REC=false;$('#tCopy').hidden=$('#tClear').hidden=!REC;$('#home').hidden=v!='home';$('#play').hidden=v=='home';$('#tuner').hidden=v!='free'||REC;$('#scbox').hidden=v=='free';$('#pause').hidden=v=='free';LK='';
  if(v!='play'){paused=false;stopDemo()}
  if(v=='free'){$('#title').textContent='Free play';$('#prog').style.width='0'}}
 function stopDemo(){for(const d of DV)if(d[0])d[0].stop();DV.length=0}
@@ -665,7 +668,10 @@ $('#tOct').onclick=()=>{S.oct=!S.oct;save();syncCtl()};
 $('#micA').onclick=$('#micB').onclick=$('#micC').onclick=()=>{if(M.state=='blocked')show('#sMic');else micOn()};
 $('#micOk').onclick=()=>hide('#sMic');
 $('#start').onclick=startGame;
-$('#free').onclick=()=>{audio();G=null;FB.length=0;clearTR();setView('free');wake()};
+$('#trans').onclick=()=>{audio();G=null;FB.length=0;clearTR();REC=true;setView('free');$('#title').textContent='Play and transcribe';wake();if(!M.on&&M.state!='blocked')micOn()};
+$('#tClear').onclick=()=>{clearTR();FB.length=0};
+$('#tCopy').onclick=()=>{const t=TR.map(x=>nm(x.m).replace('♯','#')).join(' ');if(!t){toast('Nothing played yet.');return}try{navigator.clipboard.writeText(t).then(()=>toast('Copied '+TR.length+' notes.'),()=>toast('Copy isn\'t allowed here.'))}catch(e){toast('Copy isn\'t allowed here.')}};
+$('#free').onclick=()=>{audio();G=null;REC=false;FB.length=0;clearTR();setView('free');wake()};
 $('#back').onclick=()=>{G=null;setView('home');hide('#sPause')};
 $('#pause').onclick=togglePause;$('#resume').onclick=togglePause;
 $('#restart').onclick=startGame;$('#toSongs').onclick=$('#rSongs').onclick=()=>{hide('#sPause');hide('#sRes');G=null;setView('home')};
