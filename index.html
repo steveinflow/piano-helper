@@ -162,6 +162,7 @@ h2{font-size:15px;font-weight:600;color:var(--dim);margin:0}
   <div class="grid2">
    <button class="tog" role="switch" id="tNames"><span>Note names</span><span class="sw"></span></button>
    <button class="tog" role="switch" id="tOct"><span>Any octave counts</span><span class="sw"></span></button>
+   <button class="tog" role="switch" id="tVoice" style="grid-column:1/-1"><span>Ignore talking and other sounds</span><span class="sw"></span></button>
    <button class="tog" role="switch" id="tFing" style="grid-column:1/-1"><span>Finger numbers (1 thumb to 5 little finger)</span><span class="sw"></span></button>
   </div>
   <button class="mic" id="micA" data-s="off"><span class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></span><span><b id="micT">Turn on the microphone</b><span id="micS">Listens to a real piano and checks each note you play</span></span></button>
@@ -260,7 +261,7 @@ for(const s of SONGS){s.p=parse(s.src);{const fg=fingering(s.p.notes.map(n=>n.m)
 const byId=id=>SONGS.find(s=>s.id==id)||SONGS[4];
 
 /* settings */
-const S={fing:true,cat:'all',song:'ode',mode:'learn',speed:0.75,names:true,oct:true,sound:true,lat:.08};
+const S={voice:true,fing:true,cat:'all',song:'ode',mode:'learn',speed:0.75,names:true,oct:true,sound:true,lat:.08};
 let BEST={};
 try{Object.assign(S,JSON.parse(localStorage.getItem('ph.v1')||'{}'));BEST=JSON.parse(localStorage.getItem('ph.best')||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem('ph.v1',JSON.stringify(S));localStorage.setItem('ph.best',JSON.stringify(BEST))}catch(e){}};
@@ -316,21 +317,40 @@ function setMic(s){M.state=s;for(const el of[$('#micA'),$('#micB')])el.dataset.s
  $('#micS').textContent=s=='on'?'Play your piano and each note is checked as you go':s=='blocked'?'Tap the on-screen keys instead, or open the standalone copy':'Listens to a real piano and checks each note you play';
  $('#hear').textContent=s=='on'?'…':s=='blocked'?'Blocked':'Off';
  $('#tmsg').hidden=s=='on'}
+function makeDet(sr){
+ const D={noise:.004,tf:[],rr:[],ev:-99,i:0,cur:null,quiet:0};
+ return function(x,strict){
+  const i=D.i++;let r=0;for(let k=0;k<x.length;k++)r+=x[k]*x[k];r=Math.sqrt(r/x.length);
+  D.noise=r<D.noise?D.noise*.85+r*.15:D.noise*.998+r*.002;
+  const gate=Math.max(.006,D.noise*2.5),pr=D.rr.length?D.rr[D.rr.length-1]:0;
+  let mf=null,c=0,f=0;
+  if(r>gate){const y=yin(x,sr);if(y&&y.f>50&&y.f<1500){mf=69+12*Math.log2(y.f/440);c=y.c;f=y.f}}
+  D.tf.push(mf!=null&&c>(strict?.85:.8)?mf:null);D.rr.push(r);if(D.tf.length>8){D.tf.shift();D.rr.shift()}
+  const out={r,f,mf,end:false,hit:null,tune:null};
+  if(r<gate){if(++D.quiet>3&&D.cur!==null){D.cur=null;out.end=true}}else D.quiet=0;
+  if(r>gate*1.4&&r>pr*1.5){D.ev=i;if(D.cur!==null){D.cur=null;out.end=true}}
+  const n=strict?4:2,w=D.tf.slice(-n),rw=D.rr.slice(-n);
+  if(w.length<n||w.some(v=>v==null))return out;
+  const avg=w.reduce((a,b)=>a+b,0)/n,note=Math.round(avg),spread=Math.max(...w)-Math.min(...w);
+  if(spread>=(strict?.12:.4)||Math.abs(avg-note)>=(strict?.4:.5))return out;
+  out.tune=note;out.cents=(avg-note)*100;
+  if(note===D.cur)return out;
+  if(strict){if(i-n+1<D.ev&&i-D.ev<n-1)return out;
+   const pv=D.tf[D.tf.length-n-1],att=i-D.ev<=n+1;
+   if(!att&&pv!=null&&Math.abs(pv-note)<.6)return out;
+   if(rw[n-1]<rw[1]*.5)return out;
+   for(let k=2;k<n;k++)if(rw[k]>rw[k-1]*1.015)return out;
+   if(rw[n-1]>rw[1]*.985)return out}
+  if(D.cur!==null)out.end=true;D.cur=note;out.hit=note;return out}}
+let DET=null;
 function detect(now){
  if(!M.on||now-M.lt<28)return;M.lt=now;
  const x=M.buf;M.an.getFloatTimeDomainData(x);
- let r=0;for(let i=0;i<x.length;i++)r+=x[i]*x[i];r=Math.sqrt(r/x.length);M.rms=r;
- M.noise=r<M.noise?M.noise*.85+r*.15:M.noise*.998+r*.002;
- const gate=Math.max(.006,M.noise*2.5);
- let midi=null;
- if(r>gate){const y=yin(x,M.sr);if(y&&y.f>50&&y.f<1500){const mf=69+12*Math.log2(y.f/440);midi=Math.round(mf);M.f=y.f;M.cents=(mf-midi)*100}}
- if(midi!==null&&midi===M.cand)M.cnt++;else{M.cand=midi;M.cnt=midi===null?0:1}
- if(r<gate){if(++M.quiet>3&&M.cur!==null){micEnd();M.cur=null}}else M.quiet=0;
- const st=M.cnt>=2?midi:null;
- if(st===null)return;
- tunerShow(st);
- if(st!==M.cur){M.cur=st;M.peak=r;M.low=r;micHit(st)}
- else{M.peak=Math.max(M.peak,r);M.low=Math.min(M.low,r);if(r>M.low*1.8&&M.low<M.peak*.6){M.peak=r;M.low=r;micHit(st)}}}
+ if(!DET)DET=makeDet(M.sr);
+ const o=DET(x,S.voice!==false);M.rms=o.r;
+ if(o.end)micEnd();
+ if(o.tune!=null){M.f=o.f;M.cents=o.cents;tunerShow(o.tune)}
+ if(o.hit!=null)micHit(o.hit)}
 function micHit(m){if(now()<M.mute)return;{const x=kx(m);if(x!=null&&view=='free')RINGS.push({x,y:L.hitY,l:1})}$('#hear').textContent=nm(m);micEnd();if(view=='free'){FB.push({m,s:T,e:null,mic:1});flash(m,'mic');rec(m,null)}else{flash(m,'mic');input(m,'mic')}}
 function micEnd(){for(const b of FB)if(b.mic&&b.e===null)b.e=T}
 const now=()=>performance.now();
@@ -355,7 +375,7 @@ class Game{
   if(this.mode=='learn'){const n=N[this.idx];if(!n)return;
    if(match(n.m)){n.st=1;n.hT=T;this.idx++;this.hits++;this.streak++;this.score+=(this.clean?100:50)+Math.min(this.streak,20)*5;fxHit(n.m,this.clean?'Perfect':'Got it');this.clean=true;rec(m,1)}
    else{this.wrong++;this.streak=0;this.clean=false;fxBad(m,n.m);rec(m,0,n.m)}}
-  else{const p=this.pos-(src=='mic'?S.lat:0);let best=null,bd=9;
+  else{const p=this.pos-(src=='mic'?(S.voice!==false?.17:.08):0);let best=null,bd=9;
    for(let i=this.idx;i<N.length;i++){const n=N[i];if(n.t-p>WIN)break;if(n.st||!match(n.m))continue;const d=Math.abs(n.t-p);if(d<=WIN&&d<bd){bd=d;best=n}}
    if(best){best.st=1;best.hT=T;this.hits++;this.streak++;const pf=bd<.09;this.score+=Math.round((pf?300:150)*(1+Math.min(this.streak,30)/30));fxHit(best.m,pf?'Perfect':'Good');rec(m,1)}
    else{this.wrong++;this.streak=0;let w=null;for(let i=this.idx;i<N.length;i++){if(!N[i].st){w=N[i];break}}const wm=w&&Math.abs(w.t-p)<1.2?w.m:null;fxBad(m,wm);rec(m,0,wm)}}
@@ -670,7 +690,7 @@ function syncCtl(){
  $$('#cats button').forEach(b=>b.setAttribute('aria-checked',b.dataset.v==S.cat));
  $$('#modes button').forEach(b=>b.setAttribute('aria-checked',b.dataset.v==S.mode));
  $$('#speeds button').forEach(b=>b.setAttribute('aria-checked',+b.dataset.v==S.speed));
- $('#tNames').setAttribute('aria-checked',S.names);$('#tOct').setAttribute('aria-checked',S.oct);$('#tFing').setAttribute('aria-checked',S.fing);
+ $('#tNames').setAttribute('aria-checked',S.names);$('#tOct').setAttribute('aria-checked',S.oct);$('#tFing').setAttribute('aria-checked',S.fing);$('#tVoice').setAttribute('aria-checked',S.voice!==false);
  $('#start').textContent=S.mode=='learn'?'Start lesson':S.mode=='play'?'Play along':'Watch it played'}
 
 $('#songs').addEventListener('click',e=>{const b=e.target.closest('.song');if(!b)return;S.song=b.dataset.id;save();$$('.song').forEach(x=>x.setAttribute('aria-pressed',x==b));HD=new Game(byId(S.song),'demo',1);HD.pos=-.5;audio()});
@@ -681,6 +701,7 @@ $('#cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.cat=b.d
 $('#modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.mode=b.dataset.v;save();syncCtl()};
 $('#speeds').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.speed=+b.dataset.v;save();syncCtl()};
 $('#tNames').onclick=()=>{S.names=!S.names;save();syncCtl()};
+$('#tVoice').onclick=()=>{S.voice=S.voice===false;save();syncCtl()};
 $('#tFing').onclick=()=>{S.fing=!S.fing;save();syncCtl()};
 $('#tOct').onclick=()=>{S.oct=!S.oct;save();syncCtl()};
 $('#micA').onclick=$('#micB').onclick=$('#micC').onclick=()=>{if(M.state=='blocked')show('#sMic');else micOn()};
