@@ -361,13 +361,22 @@ function makeDet(sr){
  const N=2048,fft=makeFFT(N),win=new Float32Array(N),re=new Float32Array(N),im=new Float32Array(N),bin=sr/N;
  for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
  const kMax=Math.min(N/2-2,Math.round(6000/bin));
+ // harmonic comb: for each key, the bins where its (slightly stretched) harmonics should be
+ const CL=33,CH=100,HN=10,comb=[];
+ for(let m=CL;m<=CH;m++){const f0=440*2**((m-69)/12),B=1e-4*Math.exp((m-48)/25),hs=[];
+  for(let h=1;h<=HN;h++){const fh=h*f0*Math.sqrt(1+B*h*h);if(fh/bin>=kMax-1)break;const half=Math.max(.6,fh*.025/bin);hs.push([Math.max(1,Math.round(fh/bin-half)),Math.min(kMax,Math.round(fh/bin+half)),h**-.3])}
+  comb.push(hs)}
+ const SS=new Float32Array(CH-CL+1);
+ function specPitch(A){let best=-1,bs=0,tot=0;
+  for(let i=0;i<comb.length;i++){let sc=0;for(const[a,b,w]of comb[i]){let mx=0;for(let k=a;k<=b;k++)if(A[k]>mx)mx=A[k];sc+=w*Math.sqrt(mx)}SS[i]=sc;tot+=sc;if(sc>bs){bs=sc;best=i}}
+  return best<0?null:{m:best+CL,sal:bs/(tot/comb.length),sc:SS}}
  let prev=new Float32Array(kMax+2),cur=new Float32Array(kMax+2),plin=new Float32Array(kMax+2),clin=new Float32Array(kMax+2);const add=new Float32Array(kMax+2);
  // pitch of the sound that just appeared: harmonic sum over what was added to the spectrum
  function newPitch(){let best=null,bs=0;for(let m=40;m<=108;m++){const f0=440*2**((m-69)/12);let sc=0;for(let h=1;h<=8;h++){const b=h*f0/bin;if(b>=kMax-1)break;const k=Math.round(b);sc+=Math.max(add[k-1],add[k],add[k+1])/h**.25}if(sc>bs){bs=sc;best=m}}return best}
  // high notes: the spectrum's own peak is finer than a period of a dozen samples
  function refine(f){const k0=Math.round(f/bin),sp=Math.max(2,Math.round(k0*.03));let k=0,b=0;for(let j=k0-sp;j<=k0+sp;j++)if(j>1&&j<kMax&&clin[j]>b){b=clin[j];k=j}
   if(!k)return f;const p=Math.log(clin[k-1]+1e-12),q=Math.log(b+1e-12),r=Math.log(clin[k+1]+1e-12),den=p+r-2*q;return(k+(den?(p-r)/(2*den):0))*bin}
- const D={noise:.004,i:0,fr:[],cur:null,quiet:0,on:null,lastOn:-99,sfh:[]};
+ const D={off:0,spr:9,noise:.004,i:0,fr:[],cur:null,quiet:0,on:null,lastOn:-99,sfh:[]};
  return function(xl,strict){
   const i=D.i++,x=xl.length>N?xl.subarray(xl.length-N):xl;
   let r=0;for(let k=0;k<N;k++)r+=x[k]*x[k];r=Math.sqrt(r/N);
@@ -379,11 +388,19 @@ function makeDet(sr){
   let sf=0;
   for(let k=2;k<=kMax+1;k++){const a=Math.hypot(re[k],im[k])/N,m=Math.log(1+1000*a);cur[k]=m;clin[k]=a;if(k<=kMax){const d=m-prev[k];if(d>0)sf+=d}}
   let t=prev;prev=cur;cur=t;
+  const sp=r>gate?specPitch(clin):null;
   let mf=null,c=0,f=0,low=0;
   if(r>gate){const y=pitch(xl,sr);if(y&&y.f>26&&y.f<4400){f=y.f>1000?refine(y.f):y.f;mf=69+12*Math.log2(f/440);c=y.c;low=y.low||mf<45?1:0;
    // a bass reading must come with real energy below 200 Hz, or it is only an echo of higher notes ringing together
    if(y.low){let lo=0,all=1e-9;const kb=Math.round(200/bin);for(let k=2;k<=kMax;k++){all+=clin[k];if(k<=kb)lo+=clin[k]}if(lo/all<LOWMIN)mf=null}}}
-  const fr={r,sf,low,mf:mf!=null&&c>(low?.74:strict?.82:.78)?mf:null};D.fr.push(fr);if(D.fr.length>20)D.fr.shift();
+  // the comb confirms YIN's note, fills in frames YIN can't read (string beating) and fixes octave slips;
+  // the piano's overall tuning (D.off) is learned, so an out-of-tune piano still reads the right keys
+  let fm=mf!=null&&c>(low?.74:strict?.82:.78)?mf-D.off:null,fn=fm!=null?Math.round(fm):null;
+  if(sp&&sp.sal>1.8&&!(fn!=null&&fn<40)){const sn=sp.m;if(sn>=40){
+   if(fm==null){if(!low)fn=sn}
+   else if(Math.abs(fm-sn)<=.75)fn=sn;
+   else{const d=fn-sn;if((Math.abs(d)==12||Math.abs(d)==19||Math.abs(d)==24)&&fn>=CL&&fn<=CH&&sp.sc[sn-CL]>sp.sc[fn-CL]){fm+=sn-fn;fn=sn}}}}
+  const fr={r,sf,low,mf:fm,n:fn};D.fr.push(fr);if(D.fr.length>20)D.fr.shift();
   const out={r,f,mf,end:false,hit:null,tune:null};
   if(r<gate){if(++D.quiet>3&&D.cur!==null){D.cur=null;out.end=true}}else D.quiet=0;
   const hist=D.sfh.slice(-10).sort((a,b)=>a-b),med=hist.length?hist[hist.length>>1]:0;
@@ -398,7 +415,7 @@ function makeDet(sr){
   if(D.on&&i>D.on.e&&i-D.on.e<=3){const b0=D.on.base;for(let k=2;k<=kMax;k++)add[k]=Math.max(0,clin[k]-b0[k]);D.on.fps.push(newPitch())}
   t=plin;plin=clin;clin=t;
   // steady reading for the tuner (no note event)
-  const tw=D.fr.slice(-3).map(q=>q.mf);
+  const tw=D.fr.slice(-3).map(q=>q.mf==null?null:q.mf+D.off);
   if(tw.length==3&&tw.every(v=>v!=null)){const a=(tw[0]+tw[1]+tw[2])/3,n=Math.round(a);if(Math.max(...tw)-Math.min(...tw)<.3&&Math.abs(a-n)<.45){out.tune=n;out.cents=(a-n)*100}}
   // a note is only accepted shortly after an attack; bass notes need longer to show their pitch
   const on=D.on;if(!on)return out;
@@ -407,8 +424,11 @@ function makeDet(sr){
   const n=strict?3:2;if(age+1<n)return out;
   const w=D.fr.slice(-n);
   let note=null;
-  if(w.every(q=>q.mf!=null)){const ms=w.map(q=>q.mf),avg=ms.reduce((a,b)=>a+b,0)/n,nn=Math.round(avg),spread=Math.max(...ms)-Math.min(...ms);
-   if(spread<(strict?.2:.4)&&Math.abs(avg-nn)<.45)note=nn}
+  D.spr=9;
+  if(w.every(q=>q.n!=null&&q.n==w[0].n)){const ys=w.filter(q=>q.mf!=null).map(q=>q.mf),lw=w.some(q=>q.low);
+   const spread=ys.length>1?Math.max(...ys)-Math.min(...ys):0;D.spr=ys.length>1?spread:9;
+   if(spread<(strict?(lw?.2:.08):.4)){note=w[0].n;
+    if(ys.length&&!lw){const avg=ys.reduce((a,b)=>a+b,0)/ys.length;if(Math.abs(avg-note)<.5)D.off=Math.max(-.5,Math.min(.5,D.off+.15*(avg-note)))}}}
   // a ringing older note can make the overall pitch read low; the new sound's own pitch wins then
   if(on.fp!=null&&note!=null&&on.fp>=52&&note>=45&&note<=on.fp-7&&((on.fp-note)%12||note>=55))note=on.fp;
   // several notes ringing together hide the pitch; then trust the new sound's own harmonics if they are clear
@@ -417,9 +437,12 @@ function makeDet(sr){
   if(strict){
    // piano: one sharp burst of new sound, already near full loudness; a voice swells into each syllable
    const seg=D.fr.slice(L-1-age),rs=seg.map(q=>q.r),pk=Math.max(...rs);
-   if(seg.length>2&&seg[2].sf>on.sf*.2)return out;
+   // beating strings keep adding a little new sound after the attack; allow that only when the pitch is rock steady
+   if(seg.length>2&&seg[2].sf>on.sf*(D.spr<.05?.3:.2))return out;
    if(pk>rs[Math.min(1,rs.length-1)]*1.18)return out;
-   if(rs[rs.length-1]>pk*1.02)return out}
+   if(rs[rs.length-1]>pk*1.02)return out;
+   // a syllable fades within a few steps; a struck string rings on
+   if(rs[rs.length-1]<pk*.6)return out}
   D.on=null;if(D.cur!==null)out.end=true;D.cur=note;out.hit=note;return out}}
 let DET=null;
 function detect(now){
@@ -502,7 +525,7 @@ cv.addEventListener('pointermove',e=>{const d=DRG.get(e.pointerId);
  const p=ptr.get(e.pointerId);if(!p)return;const m=keyAt(e.clientX,e.clientY);if(m!=null&&m!=p.m){release(p);ptr.set(e.pointerId,{m,v:press(m)})}});
 const up=e=>{if(DRG.delete(e.pointerId)){scrollTo(Math.round(SCRT));return}const p=ptr.get(e.pointerId);if(p){release(p);ptr.delete(e.pointerId)}};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-cv.addEventListener('wheel',e=>{if(view=='home'||!L)return;e.preventDefault();const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;scrollTo(SCRT+d/L.ww,true);HOLD=T+3},{passive:false});
+addEventListener('wheel',e=>{if(view=='home'||!L||!$('#sPause').hidden||!$('#sRes').hidden)return;e.preventDefault();const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;scrollTo(SCRT+d/L.ww,true);HOLD=T+3},{passive:false});
 const KMAP='awsedftgyhujkolp;';const held={};
 addEventListener('keydown',e=>{if(view=='home'||e.repeat||e.ctrlKey||e.metaKey)return;
  if(e.key==' '&&view=='play'){e.preventDefault();togglePause();return}
