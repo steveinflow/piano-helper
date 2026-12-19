@@ -296,28 +296,35 @@ function synth(m,v=.8,len=1.4){
 
 /* microphone + pitch (YIN) */
 const M={on:false,an:null,buf:null,sr:48000,lt:0,rms:0,noise:.004,cand:null,cnt:0,cur:null,peak:0,low:1,quiet:0,mute:0,f:0,cents:0,state:'off'};
-const W=1024;let YB=null;
-function yin(x,sr){
- const tMax=Math.min(Math.floor(sr/50),x.length-W-1),tMin=Math.floor(sr/1500);
- if(!YB||YB.length<tMax+2)YB=new Float32Array(tMax+2);
- YB[0]=1;let run=0;
- for(let t=1;t<=tMax;t++){let s=0;for(let j=0;j<W;j++){const d=x[j]-x[j+t];s+=d*d}run+=s;YB[t]=run?s*t/run:1}
- let tau=-1;
- for(let t=tMin;t<=tMax;t++){if(YB[t]<.15){while(t+1<=tMax&&YB[t+1]<YB[t])t++;tau=t;break}}
+/* pitch: YIN at two resolutions, so every piano key from A0 to C8 is covered.
+   The newest 2048 samples give 70 Hz and up; the bottom octaves use the whole 4096, low-passed and thinned. */
+const YW=1024,YB=new Float32Array(1400),DL=new Float32Array(1024);
+function yinCore(x,off,W,tMin,tMax,thr){
+ YB[0]=1;let run=0,tau=-1;tMin=Math.max(2,tMin);
+ for(let t=1;t<=tMax;t++){let s=0;for(let j=0;j<W;j++){const d=x[off+j]-x[off+j+t];s+=d*d}run+=s;YB[t]=run?s*t/run:1;
+  if(tau>0){if(YB[t]<YB[tau])tau=t;else break}else if(t>=tMin&&YB[t]<thr)tau=t}
  if(tau<1)return null;
- const a=YB[tau-1],b=YB[tau],c=tau+1<=tMax?YB[tau+1]:b,den=a+c-2*b;
- const tt=den?tau+(a-c)/(2*den):tau;return{f:sr/tt,c:1-b}}
+ const p=YB[tau-1],q=YB[tau],r=tau+1<=tMax?YB[tau+1]:q,den=p+r-2*q;
+ return{tau:den?tau+(p-r)/(2*den):tau,c:1-q}}
+function pitch(x,sr){const n=x.length,o=Math.max(0,n-2048);
+ const a=yinCore(x,o,YW,Math.floor(sr/4400),Math.min(Math.floor(sr/70),n-o-YW-1),.15);
+ if(a)return{f:sr/a.tau,c:a.c};
+ if(n<4096)return null;
+ // bass: keep only what lies below about 600 Hz, where a piano string's overtones still line up
+ for(let i=0;i<254;i++){let k=n-4096+i*16,v=0;for(let j=0;j<32;j++)v+=x[k+j];DL[i]=v/32}
+ const s16=sr/16,b=yinCore(DL,0,126,Math.floor(s16/100),Math.min(Math.floor(s16/25),126),.2);
+ return b?{f:s16/b.tau,c:b.c,low:1}:null}
 async function micOn(){
  if(M.on)return;
  try{
   const ac=audio();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('none');
   const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  M.an=ac.createAnalyser();M.an.fftSize=2048;ac.createMediaStreamSource(st).connect(M.an);
-  M.buf=new Float32Array(2048);M.sr=ac.sampleRate;
+  M.an=ac.createAnalyser();M.an.fftSize=4096;ac.createMediaStreamSource(st).connect(M.an);
+  M.buf=new Float32Array(4096);M.sr=ac.sampleRate;
   // feed the detector exact 28 ms steps straight from the audio stream, so it doesn't depend on the screen's frame rate
   try{if(ac.audioWorklet&&window.AudioWorkletNode){
-   const src=`class Tap extends AudioWorkletProcessor{constructor(o){super();this.n=2048;this.h=o.processorOptions.hop;this.r=new Float32Array(this.n);this.w=0;this.c=0}
+   const src=`class Tap extends AudioWorkletProcessor{constructor(o){super();this.n=4096;this.h=o.processorOptions.hop;this.r=new Float32Array(this.n);this.w=0;this.c=0}
     process(ins){const x=ins[0]&&ins[0][0];if(!x)return true;const r=this.r,n=this.n;
      for(let k=0;k<x.length;k++){r[this.w]=x[k];this.w=(this.w+1)%n;if(++this.c>=this.h){this.c=0;const o=new Float32Array(n);o.set(r.subarray(this.w));o.set(r.subarray(0,this.w),n-this.w);this.port.postMessage(o,[o.buffer])}}
      return true}}registerProcessor('tap',Tap)`;
@@ -349,69 +356,71 @@ function makeFFT(n) {
     }
   }
 }
-function makeDet(sr) {
-  const N = 2048, fft = makeFFT(N), win = new Float32Array(N), re = new Float32Array(N), im = new Float32Array(N);
-  for (let i = 0; i < N; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / (N - 1));
-  const kMax = Math.min(N / 2 - 1, Math.round(6000 / (sr / N)));
-  let prev = new Float32Array(kMax + 1), cur = new Float32Array(kMax + 1), plin = new Float32Array(kMax + 1), clin = new Float32Array(kMax + 1), add = new Float32Array(kMax + 1);
-  const bin = sr / N;
-  // pitch of the sound that just appeared: harmonic sum over the positive spectral difference
-  function newPitch() { let best = null, bs = 0; for (let m = 36; m <= 96; m++) { const f0 = 440 * 2 ** ((m - 69) / 12); let sc = 0; for (let h = 1; h <= 8; h++) { const b = h * f0 / bin; if (b >= kMax - 1) break; const k = Math.round(b); sc += Math.max(add[k - 1], add[k], add[k + 1]) / h ** .25 } if (sc > bs) { bs = sc; best = m } } return best }
-  const D = { noise: .004, i: 0, fr: [], cur: null, quiet: 0, on: null, lastOn: -99, sfh: [] };
-  return function (x, strict) {
-    const i = D.i++;
-    let r = 0; for (let k = 0; k < N; k++) r += x[k] * x[k]; r = Math.sqrt(r / N);
-    D.noise = r < D.noise ? D.noise * .85 + r * .15 : D.noise * .998 + r * .002;
-    const gate = Math.max(.006, D.noise * 2.5);
-    // spectral flux on log-magnitude (onset strength)
-    for (let k = 0; k < N; k++) { re[k] = (x[k] || 0) * win[k]; im[k] = 0 }
-    fft(re, im);
-    let sf = 0;
-    for (let k = 2; k <= kMax; k++) { const a = Math.hypot(re[k], im[k]) / N, m = Math.log(1 + 1000 * a); cur[k] = m; clin[k] = a; const d = m - prev[k]; if (d > 0) sf += d }
-    let t = prev; prev = cur; cur = t;
-    // pitch
-    let mf = null, c = 0, f = 0;
-    if (r > gate) { const y = yin(x, sr); if (y && y.f > 50 && y.f < 1500) { mf = 69 + 12 * Math.log2(y.f / 440); c = y.c; f = y.f } }
-    const fr = { r, sf, fp: null, mf: mf != null && c > (strict ? .82 : .78) ? mf : null }; D.fr.push(fr); if (D.fr.length > 16) D.fr.shift();
-    const out = { r, f, mf, end: false, hit: null, tune: null };
-    if (r < gate) { if (++D.quiet > 3 && D.cur !== null) { D.cur = null; out.end = true } } else D.quiet = 0;
-    // adaptive onset threshold: well above the recent typical flux
-    const hist = D.sfh.slice(-10).sort((a, b) => a - b), med = hist.length ? hist[hist.length >> 1] : 0;
-    D.sfh.push(sf); if (D.sfh.length > 20) D.sfh.shift();
-    const L = D.fr.length;
-    const strong = r > gate && sf > Math.max(med * 1.8 + 2, 6);
-    if (strong) {
-      const fresh = !(D.on && i - D.on.e <= 2);
-      if (fresh || sf > D.on.sf) { for (let k = 2; k <= kMax; k++) add[k] = Math.max(0, clin[k] - plin[k]); const fp = newPitch();
-        if (!fresh) { D.on.sf = sf; D.on.fp = fp } else if (i - D.lastOn > 2) D.on = { e: i, sf, fp, pre: L > 1 ? D.fr[L - 2].r : 0 } }
-      D.lastOn = i }
-    t = plin; plin = clin; clin = t;
-    // steady tuner reading (no note event)
-    const tw = D.fr.slice(-3).map(q => q.mf);
-    if (tw.every(v => v != null)) { const a = (tw[0] + tw[1] + tw[2]) / 3, n = Math.round(a); if (Math.max(...tw) - Math.min(...tw) < .3 && Math.abs(a - n) < .45) { out.tune = n; out.cents = (a - n) * 100 } }
-    // a note is only accepted shortly after an attack
-    const on = D.on; if (!on) return out;
-    const age = i - on.e;
-    if (age > 6) { D.on = null; return out }
-    const n = strict ? 3 : 2; if (age + 1 < n) return out;
-    const w = D.fr.slice(-n);
-    let note = null;
-    if (w.every(q => q.mf != null)) { const ms = w.map(q => q.mf), avg = ms.reduce((a, b) => a + b, 0) / n, nn = Math.round(avg), spread = Math.max(...ms) - Math.min(...ms);
-      if (spread < (strict ? .2 : .4) && Math.abs(avg - nn) < .45) note = nn }
-    // a ringing older note can make the overall pitch read low; the new sound's own pitch wins then
-    if (on.fp != null && note != null && note <= on.fp - 7) note = on.fp;
-    if (note == null) return out;
-    if (strict) {
-      // piano: one sharp burst of new sound, already near full loudness; a voice swells into each syllable
-      const seg = D.fr.slice(L - 1 - age), rs = seg.map(q => q.r), pk = Math.max(...rs);
-      // an attack can straddle two analysis frames, so judge it over the first two together
-      if (seg.length > 2 && seg[2].sf > on.sf * .2) return out;
-      if (pk > rs[Math.min(1, rs.length - 1)] * 1.18) return out;
-      if (rs[rs.length - 1] > pk * 1.02) return out;
-    }
-    D.on = null; if (D.cur !== null) out.end = true; D.cur = note; out.hit = note; return out
-  }
-}
+const LOWMIN=.03;
+function makeDet(sr){
+ const N=2048,fft=makeFFT(N),win=new Float32Array(N),re=new Float32Array(N),im=new Float32Array(N),bin=sr/N;
+ for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
+ const kMax=Math.min(N/2-2,Math.round(6000/bin));
+ let prev=new Float32Array(kMax+2),cur=new Float32Array(kMax+2),plin=new Float32Array(kMax+2),clin=new Float32Array(kMax+2);const add=new Float32Array(kMax+2);
+ // pitch of the sound that just appeared: harmonic sum over what was added to the spectrum
+ function newPitch(){let best=null,bs=0;for(let m=40;m<=108;m++){const f0=440*2**((m-69)/12);let sc=0;for(let h=1;h<=8;h++){const b=h*f0/bin;if(b>=kMax-1)break;const k=Math.round(b);sc+=Math.max(add[k-1],add[k],add[k+1])/h**.25}if(sc>bs){bs=sc;best=m}}return best}
+ // high notes: the spectrum's own peak is finer than a period of a dozen samples
+ function refine(f){const k0=Math.round(f/bin),sp=Math.max(2,Math.round(k0*.03));let k=0,b=0;for(let j=k0-sp;j<=k0+sp;j++)if(j>1&&j<kMax&&clin[j]>b){b=clin[j];k=j}
+  if(!k)return f;const p=Math.log(clin[k-1]+1e-12),q=Math.log(b+1e-12),r=Math.log(clin[k+1]+1e-12),den=p+r-2*q;return(k+(den?(p-r)/(2*den):0))*bin}
+ const D={noise:.004,i:0,fr:[],cur:null,quiet:0,on:null,lastOn:-99,sfh:[]};
+ return function(xl,strict){
+  const i=D.i++,x=xl.length>N?xl.subarray(xl.length-N):xl;
+  let r=0;for(let k=0;k<N;k++)r+=x[k]*x[k];r=Math.sqrt(r/N);
+  D.noise=r<D.noise?D.noise*.85+r*.15:D.noise*.998+r*.002;
+  const gate=Math.max(.006,D.noise*2.5);
+  // how much new sound appeared since the last step (onset strength)
+  for(let k=0;k<N;k++){re[k]=x[k]*win[k];im[k]=0}
+  fft(re,im);
+  let sf=0;
+  for(let k=2;k<=kMax+1;k++){const a=Math.hypot(re[k],im[k])/N,m=Math.log(1+1000*a);cur[k]=m;clin[k]=a;if(k<=kMax){const d=m-prev[k];if(d>0)sf+=d}}
+  let t=prev;prev=cur;cur=t;
+  let mf=null,c=0,f=0,low=0;
+  if(r>gate){const y=pitch(xl,sr);if(y&&y.f>26&&y.f<4400){f=y.f>1000?refine(y.f):y.f;mf=69+12*Math.log2(f/440);c=y.c;low=y.low||mf<45?1:0;
+   // a bass reading must come with real energy below 200 Hz, or it is only an echo of higher notes ringing together
+   if(y.low){let lo=0,all=1e-9;const kb=Math.round(200/bin);for(let k=2;k<=kMax;k++){all+=clin[k];if(k<=kb)lo+=clin[k]}if(lo/all<LOWMIN)mf=null}}}
+  const fr={r,sf,low,mf:mf!=null&&c>(low?.74:strict?.82:.78)?mf:null};D.fr.push(fr);if(D.fr.length>20)D.fr.shift();
+  const out={r,f,mf,end:false,hit:null,tune:null};
+  if(r<gate){if(++D.quiet>3&&D.cur!==null){D.cur=null;out.end=true}}else D.quiet=0;
+  const hist=D.sfh.slice(-10).sort((a,b)=>a-b),med=hist.length?hist[hist.length>>1]:0;
+  D.sfh.push(sf);if(D.sfh.length>20)D.sfh.shift();
+  const L=D.fr.length;
+  if(r>gate&&sf>Math.max(med*1.8+2,6)){
+   const fresh=!(D.on&&i-D.on.e<=2);
+   if(fresh||sf>D.on.sf){for(let k=2;k<=kMax;k++)add[k]=Math.max(0,clin[k]-plin[k]);const fp=newPitch();
+    if(!fresh){D.on.sf=sf;D.on.fp=fp}else if(i-D.lastOn>2)D.on={e:i,sf,fp,base:plin.slice(),fps:[]}}
+   D.lastOn=i}
+  // the new sound's pitch again on the next steps, against the spectrum from just before the attack
+  if(D.on&&i>D.on.e&&i-D.on.e<=3){const b0=D.on.base;for(let k=2;k<=kMax;k++)add[k]=Math.max(0,clin[k]-b0[k]);D.on.fps.push(newPitch())}
+  t=plin;plin=clin;clin=t;
+  // steady reading for the tuner (no note event)
+  const tw=D.fr.slice(-3).map(q=>q.mf);
+  if(tw.length==3&&tw.every(v=>v!=null)){const a=(tw[0]+tw[1]+tw[2])/3,n=Math.round(a);if(Math.max(...tw)-Math.min(...tw)<.3&&Math.abs(a-n)<.45){out.tune=n;out.cents=(a-n)*100}}
+  // a note is only accepted shortly after an attack; bass notes need longer to show their pitch
+  const on=D.on;if(!on)return out;
+  const age=i-on.e;
+  if(age>12||age>6&&fr.mf!=null&&!fr.low){D.on=null;return out}
+  const n=strict?3:2;if(age+1<n)return out;
+  const w=D.fr.slice(-n);
+  let note=null;
+  if(w.every(q=>q.mf!=null)){const ms=w.map(q=>q.mf),avg=ms.reduce((a,b)=>a+b,0)/n,nn=Math.round(avg),spread=Math.max(...ms)-Math.min(...ms);
+   if(spread<(strict?.2:.4)&&Math.abs(avg-nn)<.45)note=nn}
+  // a ringing older note can make the overall pitch read low; the new sound's own pitch wins then
+  if(on.fp!=null&&note!=null&&on.fp>=52&&note>=45&&note<=on.fp-7&&((on.fp-note)%12||note>=55))note=on.fp;
+  // several notes ringing together hide the pitch; then trust the new sound's own harmonics if they are clear
+  if(note==null&&age>=3&&age<=6&&on.fps.length>=3&&on.fps[1]>=48&&on.fps[0]==on.fps[1]&&on.fps[1]==on.fps[2])note=on.fps[1];
+  if(note==null)return out;
+  if(strict){
+   // piano: one sharp burst of new sound, already near full loudness; a voice swells into each syllable
+   const seg=D.fr.slice(L-1-age),rs=seg.map(q=>q.r),pk=Math.max(...rs);
+   if(seg.length>2&&seg[2].sf>on.sf*.2)return out;
+   if(pk>rs[Math.min(1,rs.length-1)]*1.18)return out;
+   if(rs[rs.length-1]>pk*1.02)return out}
+  D.on=null;if(D.cur!==null)out.end=true;D.cur=note;out.hit=note;return out}}
 let DET=null;
 function detect(now){
  if(!M.on||M.tap||now-M.lt<28)return;M.lt=now;
@@ -422,7 +431,7 @@ function frameIn(x){if(!M.on)return;
  if(o.end)micEnd();
  if(o.tune!=null){M.f=o.f;M.cents=o.cents;tunerShow(o.tune)}
  if(o.hit!=null)micHit(o.hit)}
-function micHit(m){if(now()<M.mute)return;{const x=kx(m);if(x!=null&&view=='free')RINGS.push({x,y:L.hitY,l:1})}$('#hear').textContent=nm(m);micEnd();if(view=='free'){FB.push({m,s:T,e:null,mic:1});flash(m,'mic');rec(m,null)}else{flash(m,'mic');input(m,'mic')}}
+function micHit(m){if(now()<M.mute)return;{const x=kx(m);if(x!=null&&view=='free')RINGS.push({x,y:L.hitY,l:1})}$('#hear').textContent=nm(m);micEnd();if(view=='free'){reveal(m);FB.push({m,s:T,e:null,mic:1});flash(m,'mic');rec(m,null)}else{flash(m,'mic');input(m,'mic')}}
 function micEnd(){for(const b of FB)if(b.mic&&b.e===null)b.e=T}
 const now=()=>performance.now();
 
@@ -479,13 +488,25 @@ function keyAt(x,y){if(!L||view=='home'||y<L.hitY||y>L.bot||x<L.x||x>L.x+L.w)ret
  for(const m of L.blacks){const p=L.pos[m];if(x>=p.x&&x<=p.x+p.w&&y<=L.hitY+L.bh)return m}
  for(const m of L.whites){const p=L.pos[m];if(x>=p.x&&x<p.x+p.w)return m}return null}
 const cv=$('#cv'),ctx=cv.getContext('2d');
-cv.addEventListener('pointerdown',e=>{const m=keyAt(e.clientX,e.clientY);if(m==null)return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}ptr.set(e.pointerId,{m,v:press(m)})});
-cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const m=keyAt(e.clientX,e.clientY);if(m!=null&&m!=p.m){release(p);ptr.set(e.pointerId,{m,v:press(m)})}});
-const up=e=>{const p=ptr.get(e.pointerId);if(p){release(p);ptr.delete(e.pointerId)}};
+const DRG=new Map();
+function mapTo(x){scrollTo((x-MAPR.x)/MAPR.w*52-VW/2,true);HOLD=T+3}
+cv.addEventListener('pointerdown',e=>{const x=e.clientX,y=e.clientY;if(view=='home'||!L)return;
+ const grab=d=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}DRG.set(e.pointerId,d)};
+ if(MAPR&&y>MAPR.y-10&&y<MAPR.y+MAPR.h+24&&x>MAPR.x-8&&x<MAPR.x+MAPR.w+8){grab({k:'map'});mapTo(x);return}
+ for(const a of ARW)if(Math.hypot(x-a.x,y-a.y)<a.r+8){e.preventDefault();scrollTo(Math.round(SCRT)+a.d*7);HOLD=T+3;return}
+ const m=keyAt(x,y);
+ if(m!=null){e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}ptr.set(e.pointerId,{m,v:press(m)});return}
+ if(y>L.top&&y<L.hitY)grab({k:'pan',x0:x,s0:SCR,moved:0})});
+cv.addEventListener('pointermove',e=>{const d=DRG.get(e.pointerId);
+ if(d){if(d.k=='map')mapTo(e.clientX);else{const dx=e.clientX-d.x0;if(Math.abs(dx)>6)d.moved=1;if(d.moved){scrollTo(d.s0-dx/L.ww,true);HOLD=T+3}}return}
+ const p=ptr.get(e.pointerId);if(!p)return;const m=keyAt(e.clientX,e.clientY);if(m!=null&&m!=p.m){release(p);ptr.set(e.pointerId,{m,v:press(m)})}});
+const up=e=>{if(DRG.delete(e.pointerId)){scrollTo(Math.round(SCRT));return}const p=ptr.get(e.pointerId);if(p){release(p);ptr.delete(e.pointerId)}};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{if(view=='home'||!L)return;e.preventDefault();const d=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;scrollTo(SCRT+d/L.ww,true);HOLD=T+3},{passive:false});
 const KMAP='awsedftgyhujkolp;';const held={};
 addEventListener('keydown',e=>{if(view=='home'||e.repeat||e.ctrlKey||e.metaKey)return;
  if(e.key==' '&&view=='play'){e.preventDefault();togglePause();return}
+ if(e.key=='ArrowLeft'||e.key=='ArrowRight'){e.preventDefault();scrollTo(Math.round(SCRT)+(e.key=='ArrowLeft'?-7:7));HOLD=T+3;return}
  const i=KMAP.indexOf(e.key.toLowerCase());if(i<0||!L)return;let base=L.lo;while(base%12)base++;const m=base+i;if(m>L.hi)return;held[e.key]={m,v:press(m)}});
 addEventListener('keyup',e=>{const h=held[e.key];if(h){release(h);delete held[e.key]}});
 
@@ -531,15 +552,20 @@ function fitRange(lo,hi,w){
  const cw=()=>{let c=0;for(let m=lo;m<=hi;m++)if(!isB(m))c++;return c};
  let i=0;while((cw()<minW||w/cw()>84)&&cw()<52&&i++<80){if(i%2){lo--;while(isB(lo))lo--}else{hi++;while(isB(hi))hi++}}
  return[lo,hi]}
-let LK='';
-function layout(R,rng,kbH){const key=rng+'|'+R.x+'|'+R.y+'|'+R.w+'|'+R.h+'|'+kbH;if(key==LK)return L;LK=key;
- const[lo,hi]=fitRange(rng[0],rng[1],R.w);const whites=[],blacks=[],pos={};
- for(let m=lo;m<=hi;m++)(isB(m)?blacks:whites).push(m);
- const ww=R.w/whites.length;whites.forEach((m,i)=>pos[m]={x:R.x+i*ww,w:ww,b:0});
- const off={1:-.07,3:.07,6:-.08,8:0,10:.08};
- for(const m of blacks){const l=pos[m-1];if(!l)continue;const bw=ww*.58;pos[m]={x:l.x+ww-bw/2+off[m%12]*ww,w:bw,b:1}}
+/* the keyboard is the whole 88-key piano seen through a window: SCR is the white key at its left edge (A0 = 0) */
+const WI=m=>Math.floor(m/12)*7+[0,0,1,1,2,3,3,4,4,5,5,6][m%12]-12;
+let LK='',LR='',SCR=0,SCRT=0,HOME=0,VW=14,HOLD=0,MAPR=null,ARW=[];
+function scrollTo(v,now){SCRT=Math.max(0,Math.min(52-VW,v));if(now)SCR=SCRT}
+function reveal(m){const w=WI(m);if(w<SCRT+.5||w>SCRT+VW-1.5)scrollTo(Math.round(w-VW/2+.5))}
+function layout(R,rng,kbH){
+ const rk=rng+'|'+R.w+'|'+view;
+ if(rk!=LR){LR=rk;const[lo,hi]=fitRange(rng[0],rng[1],R.w);VW=Math.min(52,WI(hi)-WI(lo)+1);SCR=SCRT=HOME=Math.max(0,Math.min(52-VW,WI(lo)))}
+ const key=rk+'|'+R.x+'|'+R.y+'|'+R.h+'|'+kbH+'|'+SCR;if(key==LK)return L;LK=key;
+ const ww=R.w/VW,whites=[],blacks=[],pos={},off={1:-.07,3:.07,6:-.08,8:0,10:.08};
+ for(let m=21;m<=108;m++){if(isB(m))continue;const x=R.x+(WI(m)-SCR)*ww;if(x+ww<R.x+1||x>R.x+R.w-1)continue;whites.push(m);pos[m]={x,w:ww,b:0}}
+ for(let m=22;m<=106;m++){if(!isB(m))continue;const bw=ww*.58,x=R.x+(WI(m-1)-SCR)*ww+ww-bw/2+off[m%12]*ww;if(x+bw<R.x||x>R.x+R.w)continue;blacks.push(m);pos[m]={x,w:bw,b:1}}
  const hitY=R.y+R.h-kbH;
- return L={lo,hi,whites,blacks:blacks.filter(m=>pos[m]),pos,ww,x:R.x,w:R.w,hitY,bot:R.y+R.h,bh:kbH*.62,top:R.y}}
+ return L={lo:whites[0],hi:whites[whites.length-1],whites,blacks,pos,ww,x:R.x,w:R.w,hitY,bot:R.y+R.h,bh:kbH*.62,top:R.y}}
 function rect(el){const r=el.getBoundingClientRect();return{x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}}
 
 function drawStage(R,sc){
@@ -547,7 +573,7 @@ function drawStage(R,sc){
  layout(R,sc?sc.s.rng:R.w<560?[60,83]:[48,83],kbH);
  const hitY=L.hitY,laneH=hitY-R.y,pxs=laneH/(view=='home'?2.3:2.9);
  let sx=0;if(SHAKE>0&&!RM)sx=Math.sin(T*90)*SHAKE*14;
- ctx.save();ctx.translate(sx,0);
+ ctx.save();ctx.beginPath();ctx.rect(R.x,0,R.w,CH);ctx.clip();ctx.translate(sx,0);
  // lane
  const lg=ctx.createLinearGradient(0,R.y,0,hitY);lg.addColorStop(0,'rgba(6,4,16,0)');lg.addColorStop(1,'rgba(10,7,26,.55)');ctx.fillStyle=lg;ctx.fillRect(R.x,R.y,R.w,laneH);
  for(const m of L.whites){const p=L.pos[m];const cg=ctx.createLinearGradient(0,R.y,0,hitY);cg.addColorStop(0,'rgba(220,205,255,0)');cg.addColorStop(1,m%12==0?'rgba(255,225,175,.16)':'rgba(220,205,255,.05)');ctx.fillStyle=cg;ctx.fillRect(p.x,R.y,1,laneH)}
@@ -692,6 +718,10 @@ function drawHand(x,y,f,note){
  ctx.fillStyle='rgba(255,246,228,.9)';ctx.font='600 12px Outfit,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('RIGHT HAND',W/2,H-2);
  ctx.fillStyle=rgba(FC[f],1);ctx.font='700 13px Outfit,sans-serif';ctx.fillText(f+' '+FN[f].split(' ')[0]+' on '+note,W/2,H+15);
  ctx.restore()}
+function drawArrows(){ARW=[];if(!L)return;const y=L.hitY-34,r=20;
+ for(const d of[-1,1]){if(d<0?SCRT<=0:SCRT>=52-VW)continue;const x=d<0?L.x+r+8:L.x+L.w-r-8;ARW.push({x,y,r,d});
+  ctx.fillStyle='rgba(16,12,30,.7)';ctx.beginPath();ctx.arc(x,y,r,0,6.283);ctx.fill();ctx.strokeStyle='rgba(242,196,109,.75)';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.strokeStyle='#f6e3bd';ctx.lineWidth=2.6;ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(x-d*3,y-7);ctx.lineTo(x+d*4,y);ctx.lineTo(x-d*3,y+7);ctx.stroke()}}
 function drawMap(x,y,w,h,sc){
  const lo=21,hi=108,wh=[];for(let m=lo;m<=hi;m++)if(!isB(m))wh.push(m);
  const ww=w/wh.length,P={};wh.forEach((m,i)=>P[m]={x:x+i*ww,w:ww});
@@ -701,8 +731,9 @@ function drawMap(x,y,w,h,sc){
  ctx.fillStyle='rgba(70,52,30,.3)';for(const m of wh)ctx.fillRect(P[m].x,y,1,h);
  ctx.fillStyle='#1a1622';for(let m=lo;m<=hi;m++)if(isB(m))ctx.fillRect(P[m].x,y,P[m].w,h*.6);
  ctx.fillStyle='#86192f';ctx.fillRect(x,y,w,1.5);
- if(L){const a=P[L.lo]?P[L.lo].x:x,b=P[L.hi]?P[L.hi].x+P[L.hi].w:x+w;ctx.fillStyle='rgba(8,6,18,.62)';ctx.fillRect(x,y,a-x,h);ctx.fillRect(b,y,x+w-b,h);
-  ctx.strokeStyle='rgba(242,196,109,.95)';ctx.lineWidth=2;rr(a-1,y-2,b-a+2,h+4,4);ctx.stroke()}
+ MAPR={x,y,w,h};if(L){const a=x+SCR*ww,b=a+VW*ww;ctx.fillStyle='rgba(8,6,18,.62)';ctx.fillRect(x,y,a-x,h);ctx.fillRect(b,y,x+w-b,h);
+  ctx.strokeStyle='rgba(242,196,109,.95)';ctx.lineWidth=2.5;rr(a-1,y-3,b-a+2,h+6,5);ctx.stroke();
+  ctx.fillStyle='rgba(242,196,109,.95)';for(const gx of[a-1,b+1]){rr(gx-2.5,y+h/2-6,5,12,2.5);ctx.fill()}}
  const mark=(m,c,full)=>{const p=P[m];if(!p)return;ctx.fillStyle=c;ctx.fillRect(p.x+.5,y+(p.b?0:h*.62),Math.max(2,p.w-1),p.b?h*.6:h*.38);if(full){ctx.beginPath();ctx.moveTo(p.x+p.w/2,y+h+2);ctx.lineTo(p.x+p.w/2-5,y+h+9);ctx.lineTo(p.x+p.w/2+5,y+h+9);ctx.closePath();ctx.fill()}};
  for(const n of targets(sc))mark(n.m,rgba(dim(ncol(n),.85),1),1);
  for(const m in KS){const k=KS[m];if(k.a>.2&&k.kind!='miss'&&k.kind!='demo')mark(+m,k.kind=='bad'?'#ff6b6b':'#8f7bff',1)}
@@ -714,9 +745,12 @@ function frame(t){
  if(view=='home')HD.update(dt);
  else if(view=='play'&&G&&G.run&&!paused)G.update(dt);
  detect(t);step(dt);resize();
+ if(SCR!=SCRT){SCR+=(SCRT-SCR)*Math.min(1,dt*14);if(Math.abs(SCRT-SCR)<.004)SCR=SCRT}
+ if(view=='play'&&G&&G.run&&G.mode!='demo'&&T>HOLD&&!DRG.size){let a=99,b=-1;for(let i=G.idx;i<G.notes.length&&i<G.idx+4;i++){const n=G.notes[i];if(n.t-G.pos>3&&i>G.idx)break;const w=WI(n.m);a=Math.min(a,w);b=Math.max(b,w)}
+  if(b>=0&&(a<SCRT||b>SCRT+VW-1))scrollTo(a>=HOME&&b<=HOME+VW-1?HOME:Math.round((a+b)/2-VW/2+.5))}
  ctx.setTransform(DPR,0,0,DPR,0,0);drawBg();
  const R=rect(view=='home'?$('#hero'):$('#stage'));
- if(R.w>60&&R.h>120){if(view=='home'){const cb=$('.cap').getBoundingClientRect().bottom,o=Math.max(Math.min(130,R.h*.32),Math.min(R.h*.5,cb-R.y+14));R.y+=o;R.h-=o}if(view!='home'){const mh=Math.max(16,Math.min(24,R.w/90)),MR={x:R.x+12,y:R.y+4,w:R.w-24,h:mh};R.y+=mh+40;R.h-=mh+40;drawStage(R,view=='play'?G:null);drawMap(MR.x,MR.y,MR.w,MR.h,view=='play'?G:null)}else drawStage(R,HD)}
+ if(R.w>60&&R.h>120){if(view=='home'){const cb=$('.cap').getBoundingClientRect().bottom,o=Math.max(Math.min(130,R.h*.32),Math.min(R.h*.5,cb-R.y+14));R.y+=o;R.h-=o}if(view!='home'){const mh=Math.max(16,Math.min(24,R.w/90)),MR={x:R.x+12,y:R.y+4,w:R.w-24,h:mh};R.y+=mh+40;R.h-=mh+40;drawStage(R,view=='play'?G:null);drawArrows();drawMap(MR.x,MR.y,MR.w,MR.h,view=='play'?G:null)}else drawStage(R,HD)}
  if(t-hudT>80){hudT=t;hud()}
  requestAnimationFrame(frame)}
 
@@ -744,7 +778,7 @@ function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clea
 function show(s){$(s).hidden=false}function hide(s){$(s).hidden=true}
 let wl=null;async function wake(){try{wl=await navigator.wakeLock?.request('screen')}catch(e){}}
 
-function setView(v){view=v;if(v!='free')REC=false;$('#tCopy').hidden=$('#tClear').hidden=!REC;$('#home').hidden=v!='home';$('#play').hidden=v=='home';$('#tuner').hidden=v!='free'||REC;$('#scbox').hidden=v=='free';$('#pause').hidden=v=='free';LK='';
+function setView(v){view=v;LR='';DRG.clear();if(v=='home')MAPR=null;if(v!='free')REC=false;$('#tCopy').hidden=$('#tClear').hidden=!REC;$('#home').hidden=v!='home';$('#play').hidden=v=='home';$('#tuner').hidden=v!='free'||REC;$('#scbox').hidden=v=='free';$('#pause').hidden=v=='free';LK='';
  if(v!='play'){paused=false;stopDemo()}
  if(v=='free'){$('#title').textContent='Free play';$('#prog').style.width='0'}}
 function stopDemo(){for(const d of DV)if(d[0])d[0].stop();DV.length=0}
@@ -794,7 +828,7 @@ $('#start').onclick=startGame;
 $('#trans').onclick=()=>{audio();G=null;FB.length=0;clearTR();REC=true;setView('free');$('#title').textContent='Play and transcribe';wake();if(!M.on&&M.state!='blocked')micOn()};
 $('#tClear').onclick=()=>{clearTR();FB.length=0};
 $('#tCopy').onclick=()=>{const t=TR.map(x=>nm(x.m).replace('♯','#')).join(' ');if(!t){toast('Nothing played yet.');return}try{navigator.clipboard.writeText(t).then(()=>toast('Copied '+TR.length+' notes.'),()=>toast('Copy isn\'t allowed here.'))}catch(e){toast('Copy isn\'t allowed here.')}};
-$('#free').onclick=()=>{audio();G=null;REC=false;FB.length=0;clearTR();setView('free');wake()};
+$('#free').onclick=()=>{audio();G=null;REC=false;FB.length=0;clearTR();setView('free');wake();toast('Swipe above the keys, or drag the small keyboard, to move along the piano.')};
 $('#back').onclick=()=>{G=null;setView('home');hide('#sPause')};
 $('#pause').onclick=togglePause;$('#resume').onclick=togglePause;
 $('#restart').onclick=startGame;$('#toSongs').onclick=$('#rSongs').onclick=()=>{hide('#sPause');hide('#sRes');G=null;setView('home')};
