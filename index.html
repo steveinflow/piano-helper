@@ -190,7 +190,7 @@ svg{display:block}
   <div class="cats pad" role="radiogroup" id="cats" aria-label="Song type"><button role="radio" data-v="all">All songs</button><button role="radio" data-v="kids">Kids</button><button role="radio" data-v="xmas">Christmas</button><button role="radio" data-v="classic">Classics</button></div>
   <div class="songs" id="songs"></div>
   <div class="pad duo">
-   <div class="seg" role="radiogroup" id="modes" aria-label="How to practise"><button role="radio" data-v="learn">Learn<small>waits for you</small></button><button role="radio" data-v="play">Play<small>keeps the beat</small></button><button role="radio" data-v="watch">Watch<small>hear it first</small></button></div>
+   <div class="seg" role="radiogroup" id="modes" aria-label="How to practise"><button role="radio" data-v="learn">Learn<small>waits for you</small></button><button role="radio" data-v="play">Play<small>in time</small></button><button role="radio" data-v="phrase">Phrases<small>bit by bit</small></button><button role="radio" data-v="watch">Watch<small>hear it first</small></button></div>
    <div class="acts1"><button class="ic mici" id="micA" data-s="off" aria-label="Turn on the microphone"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button><button class="go" id="start">Start lesson</button></div>
   </div>
   <div class="pad acts2"><button class="pill" id="free">Free play</button><button class="pill" id="trans">Transcribe</button><button class="pill" id="spd" aria-label="Speed"></button></div>
@@ -548,7 +548,7 @@ const ease=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)};
 const mid1=n=>kpos(n.m)+(n.h?n.f-3:3-n.f); // the key under the middle finger while n is played
 function aim(HS,sc,dt){
  const N=sc.hn[HS.m<0?1:0],kx=m=>kpos(m)*HS.m,home1=n=>kx(n.m)-(n.f-3);HS.on=0;if(!N.length)return;
- const intro=INTRO&&sc==G,learn=sc.mode=='learn'||intro,hi=HS.m<0?'hl':'hr';let i=sc[hi]||0;
+ const intro=INTRO&&sc==G,learn=sc.mode=='learn'&&!(sc.ph&&sc.stage!='play'&&sc.pi<sc.ph.length)||intro,hi=HS.m<0?'hl':'hr';let i=sc[hi]||0;
  if(learn){if(i>N.length||i&&!N[i-1].st)i=0;while(i<N.length&&N[i].st)i++;sc[hi]=i}
  else{if(i&&N[i-1].t>sc.pos)i=0;while(i<N.length&&N[i].t<=sc.pos)i++;sc[hi]=i}
  const nx=N[i],pv=N[i-1];let hold=0,u=1;
@@ -787,11 +787,36 @@ function flat2d(){const bg=ctx.createLinearGradient(0,0,0,CH);bg.addColorStop(0,
 /* game */
 const EARLY=.6,LATE=.6;
 class Game{
- constructor(song,mode,spd){this.s=song;this.mode=mode;const k=60/(song.bpm*spd);this.spb=k;
+ constructor(song,mode,spd,phr){this.s=song;this.mode=mode;const k=60/(song.bpm*spd);this.spb=k;
   this.notes=song.p.notes.map(n=>({m:n.m,f:n.f,h:n.h,t:n.t*k,d:n.d*k,st:0,hT:0}));this.end=song.p.len*k;this.hn=[0,1].map(h=>this.notes.filter(n=>n.h==h));
-  this.pos=mode=='play'?-3:mode=='learn'?-1.8:-2;this.idx=0;this.hits=0;this.wrong=0;this.miss=0;this.streak=0;this.best=0;this.score=0;this.clean=true;this.run=true;this.wait=false;this.loud=false;this.t0=T;this.off=0;this.last=null;this.skip=null}
+  this.pos=mode=='play'?-3:mode=='learn'?-1.8:-2;this.idx=0;this.hits=0;this.wrong=0;this.miss=0;this.streak=0;this.best=0;this.score=0;this.clean=true;this.run=true;this.wait=false;this.loud=false;this.t0=T;this.off=0;this.last=null;this.skip=null;
+  if(phr){this.ph=this.phrases();this.pi=0;this.tries=0;this.stage='start'}}
+ /* phrase practice: the song in short bits. Each bit is played to you, then you play it at your own pace, and it
+    comes round again until you get through it with no wrong note. A bit ends at a rest or a long note, after 4 notes or more */
+ phrases(){const N=this.notes,k=this.spb,bar=this.s.bar,out=[];let a=0;
+  for(let i=0;i<N.length;i++){const n=N[i],nx=N[i+1],c=i-a+1,gap=nx?(nx.t-n.t-n.d)/k:9,beats=(n.t+n.d-N[a].t)/k;
+   if(!nx||c>=4&&(gap>.05||n.d/k>=2-.01||beats>=bar*4-.01)||c>=16){out.push([a,i+1]);a=i+1}}
+  const l=out[out.length-1];if(out.length>1&&l[1]-l[0]<3){out[out.length-2][1]=l[1];out.pop()}
+  return out}
+ /* runs the phrase steps; true while it has the song in hand, false to let the lesson run as usual */
+ phrase(dt){const N=this.notes,P=this.ph[this.pi];if(!P)return false;const[a,b]=P,lead=1.1;
+  if(this.stage=='start'){this.stage='listen';this.pos=N[a].t-.7;this.li=a;toast('Listen: phrase '+(this.pi+1)+' of '+this.ph.length);return true}
+  if(this.stage=='listen'){this.pos+=dt;
+   while(this.li<b&&N[this.li].t<=this.pos){const n=N[this.li++],v=synth(n.m,.75,n.d+.3);if(v)DV.push([v,T+n.d*.92]);flash(n.m,'demo',n.d,ncol(n));fxHit(n.m,'',ncol(n),1)}
+   if(this.li>=b&&this.pos>N[b-1].t+Math.min(N[b-1].d,1.2)+.35){this.stage='play';this.pos=N[a].t-lead;this.w0=this.wrong;toast('Your turn')}
+   return true}
+  if(this.stage=='wait'){this.tw-=dt;if(this.tw<=0)this.stage=this.next;return true}
+  if(this.idx<b)return false;
+  const w=this.wrong-this.w0,x=L?L.x+L.w/2:CW/2,y=L?L.hitY:0;
+  if(!w){this.pi++;this.tries=0;TX.push({x,y:y-40,t:this.pi<this.ph.length?'Phrase '+this.pi+' done!':'Every phrase done!',l:1.4,c:GOLD});
+   if(this.pi>=this.ph.length)return false;this.stage='wait';this.tw=.9;this.next='start';return true}
+  this.tries++;for(let i=a;i<b;i++){N[i].st=0;N[i].hT=0}this.idx=a;this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;
+  TX.push({x,y:y-60,t:'Again: '+w+(w>1?' wrong notes':' wrong note'),l:1.6,bad:1});
+  this.stage='wait';this.tw=1.1;
+  if(this.tries%2==0){this.next='start'}else{this.next='play';this.pos=N[a].t-lead;this.w0=this.wrong}
+  return true}
  update(dt){
-  const N=this.notes;
+  const N=this.notes;if(this.ph&&this.phrase(dt))return;
   if(this.mode=='learn'){const n=N[this.idx];let p=this.pos+dt;if(n&&p>=n.t){p=n.t;this.wait=true}else this.wait=false;this.pos=p}
   else{this.pos+=dt;
    if(this.mode=='demo')while(this.idx<N.length&&N[this.idx].t<=this.pos){const n=N[this.idx];n.st=1;n.hT=T;this.idx++;fxHit(n.m,'',ncol(n));if(this.loud){const v=synth(n.m,.75,n.d+.4);DV.push([v,T+n.d*.92])}flash(n.m,'demo',n.d,ncol(n))}
@@ -803,7 +828,7 @@ class Game{
     - in a lesson, if the microphone misses a note in a quick run, the notes after it carry the lesson on
     - one key heard twice in a moment is one note */
  handle(m,src,lag=0){
-  if(!this.run||this.mode=='demo')return;
+  if(!this.run||this.mode=='demo'||this.ph&&this.stage!='play'&&this.pi<this.ph.length)return;
   const N=this.notes,mic=src=='mic',match=t=>m==t||(mic&&S.oct&&((m-t)%12+12)%12==0);
   if(this.pos<-1.6&&!(N[0]&&match(N[0].m))){rec(m,null);return}
   const echo=mic&&this.last&&match(this.last.m)&&T-this.last.hT<.3;
@@ -920,7 +945,7 @@ function layout(R,rng,kbH){
  return L={lo:whites[0],hi:whites[whites.length-1],whites,blacks,pos,ww,x:R.x,w:R.w,hitY,bot:R.y+R.h,bh:kbH*.61,top:R.y}}
 function rect(el){const r=el.getBoundingClientRect();return{x:r.left,y:Math.round(r.top),w:r.width,h:Math.round(r.height)}}
 function targets(sc){if(!sc)return[];if(INTRO&&sc==G)return[sc.notes[0]];if(sc.mode=='demo')return[];const out=[];
- if(sc.mode=='learn'){const n=sc.notes[sc.idx];if(n&&n.t-sc.pos<2.2)out.push(n)}
+ if(sc.ph&&sc.stage!='play'&&sc.pi<sc.ph.length)return out;if(sc.mode=='learn'){const n=sc.notes[sc.idx];if(n&&n.t-sc.pos<2.2)out.push(n)}
  else for(let i=sc.idx;i<sc.notes.length;i++){const n=sc.notes[i];if(n.t-sc.pos>.7)break;if(!n.st)out.push(n)}
  return out}
 const KP=new Float32Array(128);
@@ -1092,9 +1117,9 @@ function hud(){
  if(M.on)$('#micB').style.setProperty('--lv',Math.min(1,Math.sqrt(M.rms*6)).toFixed(2));
  if(view=='home')return;
  $('#mL').disabled=!!INTRO||SCRT<=0;$('#mR').disabled=!!INTRO||SCRT>=52-VW;
- $('#cue').hidden=!n||!!INTRO;const ht=Math.round($('#hud').getBoundingClientRect().bottom+6)+'px';if(ht!=HTK){HTK=ht;document.documentElement.style.setProperty('--ht',ht);$('#stage').style.top=ht}
+ $('#cue').hidden=!n||!!INTRO||!!(G&&G.ph&&G.stage!='play');const ht=Math.round($('#hud').getBoundingClientRect().bottom+6)+'px';if(ht!=HTK){HTK=ht;document.documentElement.style.setProperty('--ht',ht);$('#stage').style.top=ht}
  if(!pl)return;$('#prog').style.transform='scaleX('+Math.max(0,Math.min(1,G.pos/G.end))+')';
- $('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Watching':G.streak>1?G.streak+' in a row':'score'}
+ $('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Watching':G.ph?'phrase '+Math.min(G.pi+1,G.ph.length)+' of '+G.ph.length:G.streak>1?G.streak+' in a row':'score'}
 function tunerShow(m){if(view!='free'||REC)return;$('#tn').textContent=nm(m);$('#tf').textContent=M.f.toFixed(1)+' Hz · '+(M.cents>0?'+':'')+Math.round(M.cents)+' cents';$('#needle').style.transform=`translateX(${Math.max(-50,Math.min(50,M.cents))/50*(($('.meter').clientWidth/2)-6)}px)`}
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2800)}
 function show(s){$(s).hidden=false}function hide(s){$(s).hidden=true}
@@ -1111,8 +1136,8 @@ function beginIntro(quick){INTRO={t:quick||RM?Z1:0,z:quick||RM?1:0};LR='';const 
 function introStep(dt){INTRO.t+=dt;const demo=G.mode=='demo',up=INTRO.t>=Z1&&!paused;if(up&&demo){ready();return}$('#ready').hidden=!up||demo}
 function ready(){INTRO=null;$('#ready').hidden=true;HOLD=0;LK='';if(G.mode!='demo'&&!M.on&&M.state!='blocked')toast('Tap the lit key, or tap the microphone to play a real piano.')}
 $('#rdB').onclick=()=>{audio();if(INTRO&&!paused)ready()};
-function startGame(quick){audio();REC=false;clearTR();fsOn();const s=byId(S.song),mode=S.mode=='watch'?'demo':S.mode;warm(s.p.notes.map(n=>n.m));
- G=new Game(s,mode,S.speed);if(mode=='demo')G.loud=true;FB.length=0;$('#title').textContent=s.title;setView('play');hide('#sRes');hide('#sPause');paused=false;beginIntro(quick);wake();}
+function startGame(quick){audio();REC=false;clearTR();fsOn();const s=byId(S.song),mode=S.mode=='watch'?'demo':S.mode=='phrase'?'learn':S.mode;warm(s.p.notes.map(n=>n.m));
+ G=new Game(s,mode,S.speed,S.mode=='phrase');if(mode=='demo')G.loud=true;FB.length=0;$('#title').textContent=s.title;setView('play');hide('#sRes');hide('#sPause');paused=false;beginIntro(quick);wake();}
 function openFree(r){audio();fsOn();G=null;FB.length=0;REC=r;clearTR();setView('free');$('#title').textContent=r?'Transcribe':'Free play';wake();if(r&&!M.on&&M.state!='blocked')micOn();if(!r)toast('Swipe above the keys to move along the piano.');warm([60,62,64,65,67,69,71,72,61,63,66,68,70])}
 function togglePause(){if(view!='play'||!G||!G.run)return;paused=!paused;$('#play').classList.toggle('paused',paused);if(INTRO)introStep(0);if(paused){$('#pInfo').textContent=Math.round(Math.max(0,Math.min(1,G.pos/G.end))*100)+'% through';stopDemo();show('#sPause')}else hide('#sPause')}
 function results(g){
@@ -1138,7 +1163,7 @@ function headline(){const s=byId(S.song);$('#hT').textContent=s.title;$('#hS').i
 function syncCtl(){const ck=(q,f)=>$$(q).forEach(b=>b.setAttribute('aria-checked',f(b.dataset.v)));ck('#cats button',v=>v==S.cat);ck('#modes button',v=>v==S.mode);
  const t={tHand:S.hand,tTwo:S.two,tNames:S.names,tOct:S.oct,tFing:S.fing,tVoice:S.voice!==false,tSnd:S.sound,tFull:S.full};for(const k in t)$('#'+k).setAttribute('aria-checked',!!t[k]);
  const sp=(SPD.find(x=>x[0]==S.speed)||SPD[1])[1];$('#spd').textContent=$('#pSpd').textContent='Speed '+sp;$('#spd').setAttribute('aria-label','Speed '+sp+', tap to change');
- $('#start').textContent=S.mode=='learn'?'Start lesson':S.mode=='play'?'Play along':'Watch it played'}
+ $('#start').textContent=S.mode=='learn'?'Start lesson':S.mode=='phrase'?'Practise phrases':S.mode=='play'?'Play along':'Watch it played'}
 function pick(id){S.song=id;save();$$('.tile[data-id]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.id==id));HD=new Game(byId(id),'demo',1);HD.pos=-.5;headline();audio()}
 $('#songs').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;if('all'in b.dataset){show('#sAll');return}pick(b.dataset.id)});
 $('#allg').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;S.cat='all';pick(b.dataset.id);renderSongs();syncCtl();hide('#sAll');toTile()});
