@@ -128,6 +128,7 @@ svg{display:block}
 .card p{color:var(--dim);margin:0 0 14px}
 .card .acts{display:grid;gap:10px;margin-top:18px}
 .tog{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;width:100%;text-align:left;border-bottom:1px solid rgba(255,255,255,.08);padding:6px 0}
+.tog:disabled{opacity:.45}
 .tog small{display:block;color:var(--dim);font-size:13px;line-height:1.25}
 .sw{flex:none;width:48px;height:28px;border-radius:14px;background:rgba(255,255,255,.2);position:relative;transition:background .2s}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
@@ -217,6 +218,7 @@ svg{display:block}
 <div class="sheet low" id="sOpt" hidden><div class="card"><div class="rowh"><h3>Settings</h3><button class="pill" data-close>Done</button></div>
  <button class="tog" role="switch" id="tFing"><span>Finger numbers<small>1 is the thumb, 5 the little finger. L means left hand</small></span><span class="sw"></span></button>
  <button class="tog" role="switch" id="tTwo"><span>Use both hands<small>Shares a tune between your hands where that is easier</small></span><span class="sw"></span></button>
+ <button class="tog" role="switch" id="tLow"><span>Low notes for the left hand<small>Your right hand plays the whole tune, your left adds a low note</small></span><span class="sw"></span></button>
  <button class="tog" role="switch" id="tHand"><span>Hands over the keys<small>Shows see-through hands playing the notes</small></span><span class="sw"></span></button>
  <button class="tog" role="switch" id="tNames"><span>Note names<small>Letters on the falling notes and keys</small></span><span class="sw"></span></button>
  <button class="tog" role="switch" id="tOct"><span>Any octave counts<small>The right letter anywhere on your piano is right</small></span><span class="sw"></span></button>
@@ -374,35 +376,35 @@ function pm(s){const r=/^([A-G])(#|b)?(-?\d)$/.exec(s);return PV[r[1]]+(r[2]=='#
 function parse(src){let t=0;const out=[];for(const tok of src.split(/\s+/)){if(!tok)continue;const[n,d]=tok.split(':');const dur=d?parseFloat(d):1;if(n!='r')out.push({m:pm(n),t,d:dur});t+=dur}return{notes:out,len:t}}
 
 const SONGS=[
-{id:'scale',title:'C major scale',by:'Warm-up',bpm:84,bar:4,lvl:1,hf:'1231234554321321',src:'C4 D4 E4 F4 G4 A4 B4 C5:2 C5 B4 A4 G4 F4 E4 D4 C4:2'},
-{id:'twinkle',kids:1,title:'Twinkle, Twinkle, Little Star',by:'Traditional',bpm:96,bar:4,lvl:1,hf:'114455433221215544332554433211445543322112',src:'C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2 G4 G4 F4 F4 E4 E4 D4:2 G4 G4 F4 F4 E4 E4 D4:2 C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2'},
-{id:'mary',kids:1,title:'Mary Had a Little Lamb',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'32123332223553212333322321',src:'E4 D4 C4 D4 E4 E4 E4:2 D4 D4 D4:2 E4 G4 G4:2 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4:4'},
-{id:'frere',kids:1,title:'Frère Jacques',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'123112312342344543214543211a11a1',src:'C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4:2 E4 F4 G4:2 G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 C4 G3 C4:2 C4 G3 C4:2'},
-{id:'buns',kids:1,title:'Hot Cross Buns',by:'Nursery rhyme',bpm:96,bar:4,lvl:1,hf:'32132111112222321',src:'E4 D4 C4:2 E4 D4 C4:2 C4:.5 C4:.5 C4:.5 C4:.5 D4:.5 D4:.5 D4:.5 D4:.5 E4 D4 C4:2'},
-{id:'rain',kids:1,title:'Rain, Rain, Go Away',by:'Nursery rhyme',bpm:100,bar:4,lvl:1,hf:'4244244254423311331432121',src:'G4:2 E4:2 G4 G4 E4:2 G4 G4 E4 A4 G4 G4 E4:2 F4 F4 D4 D4 F4 F4 D4:2 G4 F4 E4 D4 E4 C4:3'},
-{id:'row',kids:1,title:'Row, Row, Row Your Boat',by:'Nursery rhyme',bpm:100,bar:3,lvl:1,hf:'cccbaaba12555222aaaccc21abc',src:'C4:1.5 C4:1.5 C4 D4:.5 E4:1.5 E4 D4:.5 E4 F4:.5 G4:3 C5:.5 C5:.5 C5:.5 G4:.5 G4:.5 G4:.5 E4:.5 E4:.5 E4:.5 C4:.5 C4:.5 C4:.5 G4 F4:.5 E4 D4:.5 C4:3'},
-{id:'london',kids:1,title:'London Bridge',by:'Nursery rhyme',bpm:104,bar:4,lvl:1,hf:'454323412323445432341421',src:'G4:1.5 A4:.5 G4 F4 E4 F4 G4:2 D4 E4 F4:2 E4 F4 G4:2 G4:1.5 A4:.5 G4 F4 E4 F4 G4:2 D4:2 G4:2 E4 C4:3'},
-{id:'macdonald',kids:1,title:'Old MacDonald Had a Farm',by:'Traditional',bpm:108,bar:4,lvl:1,hf:'111baab33221b111baab33221',src:'C4 C4 C4 G3 A3 A3 G3:2 E4 E4 D4 D4 C4:3 G3 C4 C4 C4 G3 A3 A3 G3:2 E4 E4 D4 D4 C4:3'},
-{id:'oldman',kids:1,title:'This Old Man',by:'Traditional',bpm:104,bar:4,lvl:2,hf:'42442454321232341111123455224321',src:'G4 E4 G4:2 G4 E4 G4:2 A4 G4 F4 E4 D4 E4 F4:2 E4 F4 G4 C4 C4 C4:.5 C4:.5 C4 D4 E4 F4 G4:2 G4 D4 D4 F4 E4 D4 C4:2'},
-{id:'spider',up:.5,kids:1,title:'Itsy Bitsy Spider',by:'Traditional',bpm:96,bar:3,lvl:2,hf:'a11123332123133455434531123321231aa111233321231',src:'G3:.5 C4 C4:.5 C4 D4:.5 E4:1.5 E4 E4:.5 D4 C4:.5 D4 E4:.5 C4:3 E4:1.5 E4 F4:.5 G4:1.5 G4:1.5 F4 E4:.5 F4 G4:.5 E4:3 C4:1.5 C4 D4:.5 E4:1.5 E4:1.5 D4 C4:.5 D4 E4:.5 C4:1.5 G3 G3:.5 C4 C4:.5 C4 D4:.5 E4:1.5 E4 E4:.5 D4 C4:.5 D4 E4:.5 C4:3'},
-{id:'bingo',up:1,kids:1,title:'Bingo',by:'Traditional',bpm:108,bar:4,lvl:2,hf:'c11ccbbcc1122313344422333112221acba11',src:'G3 C4 C4 G3 G3 A3 A3 G3 G3 C4 C4 D4 D4 E4:2 C4:2 E4:2 E4:2 F4 F4 F4:2 D4:2 D4:2 E4 E4 E4:2 C4:2 C4:2 D4 D4 D4 C4 B3 G3 A3 B3 C4:2 C4'},
-{id:'weasel',kids:1,title:'Pop Goes the Weasel',by:'Traditional',bpm:100,bar:3,lvl:2,hf:'11223531a112231a1122353151321',src:'C4 C4:.5 D4 D4:.5 E4:.5 G4:.5 E4:.5 C4 G3:.5 C4 C4:.5 D4 D4:.5 E4:1.5 C4 G3:.5 C4 C4:.5 D4 D4:.5 E4:.5 G4:.5 E4:.5 C4:1.5 A4:1.5 D4 F4:.5 E4:1.5 C4:1.5'},
-{id:'yankee',kids:1,title:'Yankee Doodle',by:'Traditional',bpm:112,bar:4,lvl:2,hf:'112313211231a11234321acba11',src:'C4 C4 D4 E4 C4 E4 D4:2 C4 C4 D4 E4 C4:2 B3:2 C4 C4 D4 E4 F4 E4 D4 C4 B3 G3 A3 B3 C4:2 C4:2'},
-{id:'lullaby',up:1,kids:1,title:'Lullaby',by:'Johannes Brahms',bpm:96,bar:3,lvl:2,hf:'bb1bb1b143221cbaccbaca32134',src:'E4:.5 E4:.5 G4:2 E4:.5 E4:.5 G4:2 E4:.5 G4:.5 C5 B4:1.5 A4:.5 A4 G4 D4:.5 E4:.5 F4 D4 D4:.5 E4:.5 F4:2 D4:.5 F4:.5 B4:.5 A4:.5 G4 B4 C5:3'},
-{id:'deck',xmas:1,title:'Deck the Halls',by:'Traditional Welsh carol',bpm:108,bar:4,lvl:2,hf:'1abcdcbdcbacbcded1abcdcbdcbacbcdedcbacba1cba12343211abcdcbd22221abcd',src:'G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 D4:.5 E4:.5 F4:.5 D4:.5 E4:1.5 D4:.5 C4 B3 C4:2 G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 D4:.5 E4:.5 F4:.5 D4:.5 E4:1.5 D4:.5 C4 B3 C4:2 D4:1.5 E4:.5 F4 D4 E4:1.5 F4:.5 G4 D4 E4:.5 F4:.5 G4 A4:.5 B4:.5 C5 B4 A4 G4:2 G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 A4:.5 A4:.5 A4:.5 A4:.5 G4:1.5 F4:.5 E4 D4 C4:2'},
-{id:'wish',up:1,xmas:1,title:'We Wish You a Merry Christmas',by:'Traditional carol',bpm:120,bar:3,lvl:2,hf:'c1121abbb22321acc334321bccb2a1',src:'G3 C4 C4:.5 D4:.5 C4:.5 B3:.5 A3 A3 A3 D4 D4:.5 E4:.5 D4:.5 C4:.5 B3 G3 G3 E4 E4:.5 F4:.5 E4:.5 D4:.5 C4 A3 G3:.5 G3:.5 A3 D4 B3 C4:3'},
-{id:'silent',xmas:1,title:'Silent Night',by:'Franz Xaver Gruber',bpm:96,bar:3,lvl:2,hf:'babdbabd33122baa21ababdaa21ababc33531242acabde',src:'G4:1.5 A4:.5 G4 E4:3 G4:1.5 A4:.5 G4 E4:3 D5:2 D5 B4:3 C5:2 C5 G4:3 A4:2 A4 C5:1.5 B4:.5 A4 G4:1.5 A4:.5 G4 E4:3 A4:2 A4 C5:1.5 B4:.5 A4 G4:1.5 A4:.5 G4 E4:3 D5:2 D5 F5:1.5 D5:.5 B4 C5:3 E5:3 C5:1.5 G4:.5 E4 G4:1.5 F4:.5 D4 C4:3'},
-{id:'joy',xmas:1,title:'Joy to the World',by:'Lowell Mason, after Handel',bpm:84,bar:4,lvl:3,hf:'4321abcd122334443211ab443211abbbbba1abccccbabcd421ababcd',src:'C5 B4:.75 A4:.25 G4:1.5 F4:.5 E4 D4 C4:1.5 G4:.5 A4:1.5 A4:.5 B4:1.5 B4:.5 C5:3 C5:.5 C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 C5:.5 C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 E4:.5 E4:.5 E4:.5 E4:.25 F4:.25 G4:1.5 F4:.25 E4:.25 D4:.5 D4:.5 D4:.5 D4:.25 E4:.25 F4:1.5 E4:.25 D4:.25 C4:.5 C5 A4:.5 G4:.75 F4:.25 E4:.5 F4:.5 E4 D4 C4:2'},
-{id:'tree',up:1,xmas:1,title:'O Christmas Tree',by:'Traditional German carol',bpm:96,bar:3,lvl:2,hf:'c11123333234a214425443333254433c11123333234a21',src:'C4 F4:.75 F4:.25 F4:1.5 G4:.5 A4:.75 A4:.25 A4:1.5 A4:.5 G4:.5 A4:.5 Bb4 E4 G4 F4:1.5 C5:.5 C5:.5 A4:.5 D5:1.5 C5:.5 C5:.5 Bb4:.5 Bb4:1.5 Bb4:.5 Bb4:.5 G4:.5 C5:1.5 Bb4:.5 Bb4:.5 A4:.5 A4 C4 F4:.75 F4:.25 F4:1.5 G4:.5 A4:.75 A4:.25 A4:1.5 A4:.5 G4:.5 A4:.5 Bb4 E4 G4 F4:2'},
-{id:'manger',up:1,xmas:1,title:'Away in a Manger',by:'William J. Kirkpatrick',bpm:96,bar:3,lvl:2,hf:'c1123112344521233533132b1ac1123112344521233533132ba1',src:'C4 F4 F4 G4:.5 A4:.5 F4 F4 A4:.5 Bb4:.5 C5 C5 D5 Bb4:2 G4:.5 A4:.5 Bb4 Bb4 C5 A4 A4 F4:.5 A4:.5 G4 D4 F4 E4:2 C4 F4 F4 G4:.5 A4:.5 F4 F4 A4:.5 Bb4:.5 C5 C5 D5 Bb4:2 G4:.5 A4:.5 Bb4 Bb4 C5 A4 A4 F4:.5 A4:.5 G4 D4 E4 F4:2'},
-{id:'wenceslas',xmas:1,title:'Good King Wenceslas',by:'Traditional carol',bpm:104,bar:4,lvl:2,hf:'111211cbcba11111211cbcba115432321bcba11ccba1125432131',src:'F4 F4 F4 G4 F4 F4 C4:2 D4 C4 D4 E4 F4:2 F4:2 F4 F4 F4 G4 F4 F4 C4:2 D4 C4 D4 E4 F4:2 F4:2 C5 Bb4 A4 G4 A4 G4 F4:2 D4 C4 D4 E4 F4:2 F4:2 C4 C4 D4 E4 F4 F4 G4:2 C5 Bb4 A4 G4 F4:2 Bb4:2 F4:4'},
-{id:'nicholas',xmas:1,kids:1,title:'Jolly Old Saint Nicholas',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'333322211113555544432345',src:'E4 E4 E4 E4 D4 D4 D4:2 C4 C4 C4 C4 E4:3 r:1 G4 G4 G4 G4 F4 F4 F4:2 E4 D4 E4 F4 G4:3'},
-{id:'ode',title:'Ode to Joy',by:'Ludwig van Beethoven',bpm:100,bar:4,lvl:2,hf:'3345543211233223345543211232112231234312343212a334554321123211',src:'E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:1.5 D4:.5 D4:2 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:.5 C4:2 D4 D4 E4 C4 D4 E4:.5 F4:.5 E4 C4 D4 E4:.5 F4:.5 E4 D4 C4 D4 G3:2 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:.5 C4:2'},
-{id:'jingle',xmas:1,kids:1,title:'Jingle Bells',by:'James Lord Pierpont',bpm:112,bar:4,lvl:2,hf:'333333351234444433333223253333333512344444333355421',src:'E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 E4 D4 D4 E4 D4:2 G4:2 E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 G4 G4 F4 D4 C4:4'},
-{id:'amazing',title:'Amazing Grace',by:'Traditional',bpm:84,bar:3,lvl:2,hf:'b131321abb131325353531ba11abb131321',src:'r:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 C4:2 A3 G3:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 G4:3 r:2 E4 G4:1.5 E4:.5 G4:.5 E4:.5 C4:2 G3 A3:1.5 C4:.5 C4:.5 A3:.5 G3:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 C4:3'},
-{id:'green',title:'Greensleeves',by:'Traditional',bpm:120,bar:3,lvl:3,hf:'b123432acba1bbcbabeb123432acba1abcdcb',src:'r:2 A4 C5:2 D5 E5:1.5 F5:.5 E5 D5:2 B4 G4:1.5 A4:.5 B4 C5:2 A4 A4:1.5 G#4:.5 A4 B4:2 G#4 E4:2 A4 C5:2 D5 E5:1.5 F5:.5 E5 D5:2 B4 G4:1.5 A4:.5 B4 C5:1.5 B4:.5 A4 G#4:1.5 F#4:.5 G#4 A4:3'},
-{id:'minuet',title:'Minuet in G',by:'Christian Petzold',bpm:108,bar:3,lvl:3,hf:'2cba12cc312345cc121aba1abcdcbacb',src:'D5 G4:.5 A4:.5 B4:.5 C5:.5 D5 G4 G4 E5 C5:.5 D5:.5 E5:.5 F#5:.5 G5 G4 G4 C5 D5:.5 C5:.5 B4:.5 A4:.5 B4 C5:.5 B4:.5 A4:.5 G4:.5 F#4 G4:.5 A4:.5 B4:.5 G4:.5 A4:3'},
-{id:'elise',title:'Für Elise',by:'Ludwig van Beethoven',bpm:72,bar:3,lvl:3,hf:'545452431ca13a234a545452431ca12a321',src:'r:2 E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4 r:.5 C4:.5 E4:.5 A4:.5 B4 r:.5 E4:.5 G#4:.5 B4:.5 C5 r:.5 E4:.5 E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4 r:.5 C4:.5 E4:.5 A4:.5 B4 r:.5 E4:.5 C5:.5 B4:.5 A4:2'},
+{id:'scale',title:'C major scale',by:'Warm-up',bpm:84,bar:4,lvl:1,hf:'1231234554321321',lo:'1115-5111',src:'C4 D4 E4 F4 G4 A4 B4 C5:2 C5 B4 A4 G4 F4 E4 D4 C4:2'},
+{id:'twinkle',kids:1,title:'Twinkle, Twinkle, Little Star',by:'Traditional',bpm:96,bar:4,lvl:1,hf:'114455433221215544332554433211445543322112',lo:'114141511415141511414151',src:'C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2 G4 G4 F4 F4 E4 E4 D4:2 G4 G4 F4 F4 E4 E4 D4:2 C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2'},
+{id:'mary',kids:1,title:'Mary Had a Little Lamb',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'32123332223553212333322321',lo:'111155111111551-',src:'E4 D4 C4 D4 E4 E4 E4:2 D4 D4 D4:2 E4 G4 G4:2 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4:4'},
+{id:'frere',kids:1,title:'Frère Jacques',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'123112312342344543214543211a11a1',lo:'1111111111111111',src:'C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4:2 E4 F4 G4:2 G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 G4:.5 A4:.5 G4:.5 F4:.5 E4 C4 C4 G3 C4:2 C4 G3 C4:2'},
+{id:'buns',kids:1,title:'Hot Cross Buns',by:'Nursery rhyme',bpm:96,bar:4,lvl:1,hf:'32132111112222321',lo:'11111511',src:'E4 D4 C4:2 E4 D4 C4:2 C4:.5 C4:.5 C4:.5 C4:.5 D4:.5 D4:.5 D4:.5 D4:.5 E4 D4 C4:2'},
+{id:'rain',kids:1,title:'Rain, Rain, Go Away',by:'Nursery rhyme',bpm:100,bar:4,lvl:1,hf:'4244244254423311331432121',lo:'111111114545111-',src:'G4:2 E4:2 G4 G4 E4:2 G4 G4 E4 A4 G4 G4 E4:2 F4 F4 D4 D4 F4 F4 D4:2 G4 F4 E4 D4 E4 C4:3'},
+{id:'row',kids:1,title:'Row, Row, Row Your Boat',by:'Nursery rhyme',bpm:100,bar:3,lvl:1,hf:'cccbaaba12555222aaaccc21abc',lo:'11111151',src:'C4:1.5 C4:1.5 C4 D4:.5 E4:1.5 E4 D4:.5 E4 F4:.5 G4:3 C5:.5 C5:.5 C5:.5 G4:.5 G4:.5 G4:.5 E4:.5 E4:.5 E4:.5 C4:.5 C4:.5 C4:.5 G4 F4:.5 E4 D4:.5 C4:3'},
+{id:'london',kids:1,title:'London Bridge',by:'Nursery rhyme',bpm:104,bar:4,lvl:1,hf:'454323412323445432341421',lo:'111155111111511-',src:'G4:1.5 A4:.5 G4 F4 E4 F4 G4:2 D4 E4 F4:2 E4 F4 G4:2 G4:1.5 A4:.5 G4 F4 E4 F4 G4:2 D4:2 G4:2 E4 C4:3'},
+{id:'macdonald',kids:1,title:'Old MacDonald Had a Farm',by:'Traditional',bpm:108,bar:4,lvl:1,hf:'111baab33221b111baab33221',lo:'1141151-1141151-',src:'C4 C4 C4 G3 A3 A3 G3:2 E4 E4 D4 D4 C4:3 G3 C4 C4 C4 G3 A3 A3 G3:2 E4 E4 D4 D4 C4:3'},
+{id:'oldman',kids:1,title:'This Old Man',by:'Traditional',bpm:104,bar:4,lvl:2,hf:'42442454321232341111123455224321',lo:'111144551111115511',src:'G4 E4 G4:2 G4 E4 G4:2 A4 G4 F4 E4 D4 E4 F4:2 E4 F4 G4 C4 C4 C4:.5 C4:.5 C4 D4 E4 F4 G4:2 G4 D4 D4 F4 E4 D4 C4:2'},
+{id:'spider',up:.5,kids:1,title:'Itsy Bitsy Spider',by:'Traditional',bpm:96,bar:3,lvl:2,hf:'a11123332123133455434531123321231aa111233321231',lo:'1151115111511151',src:'G3:.5 C4 C4:.5 C4 D4:.5 E4:1.5 E4 E4:.5 D4 C4:.5 D4 E4:.5 C4:3 E4:1.5 E4 F4:.5 G4:1.5 G4:1.5 F4 E4:.5 F4 G4:.5 E4:3 C4:1.5 C4 D4:.5 E4:1.5 E4:1.5 D4 C4:.5 D4 E4:.5 C4:1.5 G3 G3:.5 C4 C4:.5 C4 D4:.5 E4:1.5 E4 E4:.5 D4 C4:.5 D4 E4:.5 C4:3'},
+{id:'bingo',up:1,kids:1,title:'Bingo',by:'Traditional',bpm:108,bar:4,lvl:2,hf:'c11ccbbcc1122313344422333112221acba11',lo:'114115111144551111555511',src:'G3 C4 C4 G3 G3 A3 A3 G3 G3 C4 C4 D4 D4 E4:2 C4:2 E4:2 E4:2 F4 F4 F4:2 D4:2 D4:2 E4 E4 E4:2 C4:2 C4:2 D4 D4 D4 C4 B3 G3 A3 B3 C4:2 C4'},
+{id:'weasel',kids:1,title:'Pop Goes the Weasel',by:'Traditional',bpm:100,bar:3,lvl:2,hf:'11223531a112231a1122353151321',lo:'11111141',src:'C4 C4:.5 D4 D4:.5 E4:.5 G4:.5 E4:.5 C4 G3:.5 C4 C4:.5 D4 D4:.5 E4:1.5 C4 G3:.5 C4 C4:.5 D4 D4:.5 E4:.5 G4:.5 E4:.5 C4:1.5 A4:1.5 D4 F4:.5 E4:1.5 C4:1.5'},
+{id:'yankee',kids:1,title:'Yankee Doodle',by:'Traditional',bpm:112,bar:4,lvl:2,hf:'112313211231a11234321acba11',lo:'1515151515455511',src:'C4 C4 D4 E4 C4 E4 D4:2 C4 C4 D4 E4 C4:2 B3:2 C4 C4 D4 E4 F4 E4 D4 C4 B3 G3 A3 B3 C4:2 C4:2'},
+{id:'lullaby',up:1,kids:1,title:'Lullaby',by:'Johannes Brahms',bpm:96,bar:3,lvl:2,hf:'bb1bb1b143221cbaccbaca32134',lo:'11115551',src:'E4:.5 E4:.5 G4:2 E4:.5 E4:.5 G4:2 E4:.5 G4:.5 C5 B4:1.5 A4:.5 A4 G4 D4:.5 E4:.5 F4 D4 D4:.5 E4:.5 F4:2 D4:.5 F4:.5 B4:.5 A4:.5 G4 B4 C5:3'},
+{id:'deck',xmas:1,title:'Deck the Halls',by:'Traditional Welsh carol',bpm:108,bar:4,lvl:2,hf:'1abcdcbdcbacbcded1abcdcbdcbacbcdedcbacba1cba12343211abcdcbd22221abcd',lo:'11115151111151515515145511114151',src:'G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 D4:.5 E4:.5 F4:.5 D4:.5 E4:1.5 D4:.5 C4 B3 C4:2 G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 D4:.5 E4:.5 F4:.5 D4:.5 E4:1.5 D4:.5 C4 B3 C4:2 D4:1.5 E4:.5 F4 D4 E4:1.5 F4:.5 G4 D4 E4:.5 F4:.5 G4 A4:.5 B4:.5 C5 B4 A4 G4:2 G4:1.5 F4:.5 E4 D4 C4 D4 E4 C4 A4:.5 A4:.5 A4:.5 A4:.5 G4:1.5 F4:.5 E4 D4 C4:2'},
+{id:'wish',up:1,xmas:1,title:'We Wish You a Merry Christmas',by:'Traditional carol',bpm:120,bar:3,lvl:2,hf:'c1121abbb22321acc334321bccb2a1',lo:'14551141',src:'G3 C4 C4:.5 D4:.5 C4:.5 B3:.5 A3 A3 A3 D4 D4:.5 E4:.5 D4:.5 C4:.5 B3 G3 G3 E4 E4:.5 F4:.5 E4:.5 D4:.5 C4 A3 G3:.5 G3:.5 A3 D4 B3 C4:3'},
+{id:'silent',xmas:1,title:'Silent Night',by:'Franz Xaver Gruber',bpm:96,bar:3,lvl:2,hf:'babdbabd33122baa21ababdaa21ababc33531242acabde',lo:'11115511441144115511151',src:'G4:1.5 A4:.5 G4 E4:3 G4:1.5 A4:.5 G4 E4:3 D5:2 D5 B4:3 C5:2 C5 G4:3 A4:2 A4 C5:1.5 B4:.5 A4 G4:1.5 A4:.5 G4 E4:3 A4:2 A4 C5:1.5 B4:.5 A4 G4:1.5 A4:.5 G4 E4:3 D5:2 D5 F5:1.5 D5:.5 B4 C5:3 E5:3 C5:1.5 G4:.5 E4 G4:1.5 F4:.5 D4 C4:3'},
+{id:'joy',xmas:1,title:'Joy to the World',by:'Lowell Mason, after Handel',bpm:84,bar:4,lvl:3,hf:'4321abcd122334443211ab443211abbbbba1abccccbabcd421ababcd',lo:'1511451-5-5-1-5--15-',src:'C5 B4:.75 A4:.25 G4:1.5 F4:.5 E4 D4 C4:1.5 G4:.5 A4:1.5 A4:.5 B4:1.5 B4:.5 C5:3 C5:.5 C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 C5:.5 C5:.5 B4:.5 A4:.5 G4:.5 G4:.75 F4:.25 E4:.5 E4:.5 E4:.5 E4:.5 E4:.25 F4:.25 G4:1.5 F4:.25 E4:.25 D4:.5 D4:.5 D4:.5 D4:.25 E4:.25 F4:1.5 E4:.25 D4:.25 C4:.5 C5 A4:.5 G4:.75 F4:.25 E4:.5 F4:.5 E4 D4 C4:2'},
+{id:'tree',key:5,up:1,xmas:1,title:'O Christmas Tree',by:'Traditional German carol',bpm:96,bar:3,lvl:2,hf:'c11123333234a214425443333254433c11123333234a21',lo:'115115511151',src:'C4 F4:.75 F4:.25 F4:1.5 G4:.5 A4:.75 A4:.25 A4:1.5 A4:.5 G4:.5 A4:.5 Bb4 E4 G4 F4:1.5 C5:.5 C5:.5 A4:.5 D5:1.5 C5:.5 C5:.5 Bb4:.5 Bb4:1.5 Bb4:.5 Bb4:.5 G4:.5 C5:1.5 Bb4:.5 Bb4:.5 A4:.5 A4 C4 F4:.75 F4:.25 F4:1.5 G4:.5 A4:.75 A4:.25 A4:1.5 A4:.5 G4:.5 A4:.5 Bb4 E4 G4 F4:2'},
+{id:'manger',key:5,up:1,xmas:1,title:'Away in a Manger',by:'William J. Kirkpatrick',bpm:96,bar:3,lvl:2,hf:'c1123112344521233533132b1ac1123112344521233533132ba1',lo:'1114514511145151',src:'C4 F4 F4 G4:.5 A4:.5 F4 F4 A4:.5 Bb4:.5 C5 C5 D5 Bb4:2 G4:.5 A4:.5 Bb4 Bb4 C5 A4 A4 F4:.5 A4:.5 G4 D4 F4 E4:2 C4 F4 F4 G4:.5 A4:.5 F4 F4 A4:.5 Bb4:.5 C5 C5 D5 Bb4:2 G4:.5 A4:.5 Bb4 Bb4 C5 A4 A4 F4:.5 A4:.5 G4 D4 E4 F4:2'},
+{id:'wenceslas',key:5,xmas:1,title:'Good King Wenceslas',by:'Traditional carol',bpm:104,bar:4,lvl:2,hf:'111211cbcba11111211cbcba115432321bcba11ccba1125432131',lo:'111545111115451111114511151511141-',src:'F4 F4 F4 G4 F4 F4 C4:2 D4 C4 D4 E4 F4:2 F4:2 F4 F4 F4 G4 F4 F4 C4:2 D4 C4 D4 E4 F4:2 F4:2 C5 Bb4 A4 G4 A4 G4 F4:2 D4 C4 D4 E4 F4:2 F4:2 C4 C4 D4 E4 F4 F4 G4:2 C5 Bb4 A4 G4 F4:2 Bb4:2 F4:4'},
+{id:'nicholas',xmas:1,kids:1,title:'Jolly Old Saint Nicholas',by:'Traditional',bpm:100,bar:4,lvl:1,hf:'333322211113555544432345',lo:'1155111-1144115-',src:'E4 E4 E4 E4 D4 D4 D4:2 C4 C4 C4 C4 E4:3 r:1 G4 G4 G4 G4 F4 F4 F4:2 E4 D4 E4 F4 G4:3'},
+{id:'ode',title:'Ode to Joy',by:'Ludwig van Beethoven',bpm:100,bar:4,lvl:2,hf:'3345543211233223345543211232112231234312343212a334554321123211',lo:'15111515151115515151511515111551',src:'E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:1.5 D4:.5 D4:2 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:.5 C4:2 D4 D4 E4 C4 D4 E4:.5 F4:.5 E4 C4 D4 E4:.5 F4:.5 E4 D4 C4 D4 G3:2 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:.5 C4:2'},
+{id:'jingle',xmas:1,kids:1,title:'Jingle Bells',by:'James Lord Pierpont',bpm:112,bar:4,lvl:2,hf:'333333351234444433333223253333333512344444333355421',lo:'1111111-444115551111111-4441551-',src:'E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 E4 D4 D4 E4 D4:2 G4:2 E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 G4 G4 F4 D4 C4:4'},
+{id:'amazing',title:'Amazing Grace',by:'Traditional',bpm:84,bar:3,lvl:2,hf:'b131321abb131325353531ba11abb131321',lo:'-1141115-1141151',src:'r:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 C4:2 A3 G3:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 G4:3 r:2 E4 G4:1.5 E4:.5 G4:.5 E4:.5 C4:2 G3 A3:1.5 C4:.5 C4:.5 A3:.5 G3:2 G3 C4:2 E4:.5 C4:.5 E4:2 D4 C4:3'},
+{id:'green',key:9,minor:1,title:'Greensleeves',by:'Traditional',bpm:120,bar:3,lvl:3,hf:'b123432acba1bbcbabeb123432acba1abcdcb',lo:'-117711551177151',src:'r:2 A4 C5:2 D5 E5:1.5 F5:.5 E5 D5:2 B4 G4:1.5 A4:.5 B4 C5:2 A4 A4:1.5 G#4:.5 A4 B4:2 G#4 E4:2 A4 C5:2 D5 E5:1.5 F5:.5 E5 D5:2 B4 G4:1.5 A4:.5 B4 C5:1.5 B4:.5 A4 G#4:1.5 F#4:.5 G#4 A4:3'},
+{id:'minuet',key:7,title:'Minuet in G',by:'Christian Petzold',bpm:108,bar:3,lvl:3,hf:'2cba12cc312345cc121aba1abcdcbacb',lo:'11414155',src:'D5 G4:.5 A4:.5 B4:.5 C5:.5 D5 G4 G4 E5 C5:.5 D5:.5 E5:.5 F#5:.5 G5 G4 G4 C5 D5:.5 C5:.5 B4:.5 A4:.5 B4 C5:.5 B4:.5 A4:.5 G4:.5 F#4 G4:.5 A4:.5 B4:.5 G4:.5 A4:3'},
+{id:'elise',key:9,minor:1,title:'Für Elise',by:'Ludwig van Beethoven',bpm:72,bar:3,lvl:3,hf:'545452431ca13a234a545452431ca12a321',lo:'-1151151',src:'r:2 E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4 r:.5 C4:.5 E4:.5 A4:.5 B4 r:.5 E4:.5 G#4:.5 B4:.5 C5 r:.5 E4:.5 E5:.5 D#5:.5 E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 A4 r:.5 C4:.5 E4:.5 A4:.5 B4 r:.5 E4:.5 C5:.5 B4:.5 A4:2'},
 ];
 function wpos(m){const W=[0,.5,1,1.5,2,3,3.5,4,4.5,5,5.5,6];return Math.floor(m/12)*7+W[((m%12)+12)%12]}
 function fingering(ms){const n=ms.length;if(!n)return[];
@@ -417,17 +419,24 @@ function fingering(ms){const n=ms.length;if(!n)return[];
  const out=Array(n);out[n-1]=f;for(let i=n-1;i>0;i--)out[i-1]=B[i][out[i]-1];return out}
 const FN=['','thumb','index finger','middle finger','ring finger','little finger'];
 for(const s of SONGS)s.p=parse(s.src);
-/* hf holds one code a note: 1-5 right hand, a-e left hand (a = thumb). With two hands off, the right hand takes every note */
-function handOut(two){for(const s of SONGS){const N=s.p.notes,ms=N.map(n=>n.m),fg=two?null:fingering(ms);
- N.forEach((n,i)=>{const c=two?s.hf.charCodeAt(i)-48:fg[i];n.h=c>9?1:0;n.f=c>9?c-48:c});s.two=N.some(n=>n.h);
- s.rng=[Math.min(...ms),Math.max(...ms)];if(s.two)for(const n of N){if(n.h){const e=Math.floor(wpos(n.m))+n.f-5;while(wpos(s.rng[0])>e)s.rng[0]--}else{const e=Math.floor(wpos(n.m))+5-n.f;while(wpos(s.rng[1])<e)s.rng[1]++}}}}
+/* hf holds one code a note: 1-5 right hand, a-e left hand (a = thumb). With two hands off, the right hand takes every note.
+   lo holds the left hand's low notes: a degree of the key for each half bar (each bar in three time), - for none. With low on,
+   the right hand has the whole tune and the left one stays in one place, clear below it */
+function lowPlace(s,min){let r=null;const k=s.key||0,sets=s.minor?[{5:[-5,5],7:[-2,3],1:[0,2]}]:[{1:[0,5],4:[5,2],5:[7,1]},{4:[-7,5],5:[-5,4],1:[0,1]}];
+ for(const q of sets)for(let t=k+24;t<96;t+=12){const top=Math.max(...Object.values(q).map(v=>t+v[0]));if(top<=min-3&&(!r||top>r.top))r={top,at:d=>({m:t+q[d][0],f:q[d][1]})}}return r}
+function handOut(two,low){for(const s of SONGS){const N=s.p.notes,ms=N.map(n=>n.m),fg=two&&!low?null:fingering(ms);
+ N.forEach((n,i)=>{const c=fg?fg[i]:s.hf.charCodeAt(i)-48;n.h=c>9?1:0;n.f=c>9?c-48:c;n.b=null});
+ s.rng=[Math.min(...ms),Math.max(...ms)];
+ if(low){const at=lowPlace(s,s.rng[0]).at,L=s.bar==4?2:3;[...s.lo].forEach((d,i)=>{if(d=='-')return;const t=(s.up||0)+i*L,n=N.find(n=>Math.abs(n.t-t)<.01);n.b={...at(d),h:1,t,d:Math.min(L,s.p.len-t)}})}
+ const all=N.concat(N.map(n=>n.b).filter(Boolean));s.two=all.some(n=>n.h);
+ if(s.two)for(const n of all){if(n.h){const e=Math.floor(wpos(n.m))+n.f-5;while(wpos(s.rng[0])>e)s.rng[0]--}else if(!low){const e=Math.floor(wpos(n.m))+5-n.f;while(wpos(s.rng[1])<e)s.rng[1]++}}}}
 const byId=id=>SONGS.find(s=>s.id==id)||SONGS[4];
 
 /* settings */
-const S={voice:true,hand:true,two:true,fing:true,cat:'all',song:'ode',mode:'learn',speed:0.75,names:true,oct:true,sound:true,full:true};
+const S={voice:true,hand:true,two:true,low:false,fing:true,cat:'all',song:'ode',mode:'learn',speed:0.75,names:true,oct:true,sound:true,full:true};
 let BEST={};
 try{Object.assign(S,JSON.parse(localStorage.getItem('ph.v1')||'{}'));BEST=JSON.parse(localStorage.getItem('ph.best')||'{}')}catch(e){}
-handOut(S.two);
+handOut(S.two,S.low);
 const save=()=>{try{localStorage.setItem('ph.v1',JSON.stringify(S));localStorage.setItem('ph.best',JSON.stringify(BEST))}catch(e){}};
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const now=()=>performance.now();
@@ -548,7 +557,7 @@ const ease=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)};
 const mid1=n=>kpos(n.m)+(n.h?n.f-3:3-n.f); // the key under the middle finger while n is played
 function aim(HS,sc,dt){
  const N=sc.hn[HS.m<0?1:0],kx=m=>kpos(m)*HS.m,home1=n=>kx(n.m)-(n.f-3);HS.on=0;if(!N.length)return;
- const intro=INTRO&&sc==G,learn=sc.mode=='learn'&&!(sc.ph&&sc.stage!='play'&&sc.pi<sc.ph.length)||intro,hi=HS.m<0?'hl':'hr';let i=sc[hi]||0;
+ const intro=INTRO&&sc==G,learn=sc.mode=='learn'&&!sc.away||intro,hi=HS.m<0?'hl':'hr';let i=sc[hi]||0;
  if(learn){if(i>N.length||i&&!N[i-1].st)i=0;while(i<N.length&&N[i].st)i++;sc[hi]=i}
  else{if(i&&N[i-1].t>sc.pos)i=0;while(i<N.length&&N[i].t<=sc.pos)i++;sc[hi]=i}
  const nx=N[i],pv=N[i-1];let hold=0,u=1;
@@ -559,7 +568,7 @@ function aim(HS,sc,dt){
  for(let f=1;f<=5;f++){let x=base+f-3,z=REST[f][0],y=REST[f][1];const at=(n,k)=>{x+=(kx(n.m)-x)*k;const bl=isB(n.m);z+=((bl?BLK[f]:REST[f][0]-.02)-z)*k;return bl?11:0};
   if(pv&&f==pv.f&&(hold||pv.f==b.f)){const top=at(pv,1);y=hold?top-(isB(pv.m)?6:7):top+3}
   if(nx&&f==nx.f&&u>0){const top=at(nx,u),left=nx.t-sc.pos;let up;
-   if(learn)up=(intro?nx==sc.notes[0]:left<.05)?3+7*Math.max(0,Math.sin(T*3.4))**2:16;            // waiting: a gentle tap on the key to press
+   if(learn)up=(intro?nx.t==sc.notes[0].t:left<.05)?3+7*Math.max(0,Math.sin(T*3.4))**2:16;            // waiting: a gentle tap on the key to press
    else up=left<.13?18*left/.13-6*(1-left/.13):18;
    y=y+(top+up-y)*u+(pv&&pv.f==f?Math.sin(Math.PI*u)*12:0)}
   t[f]={x,z,y}}
@@ -567,7 +576,7 @@ function aim(HS,sc,dt){
  const push=(n,k)=>n&&isB(n.m)?k:0,z=push(a,1-u)+push(b,u);
  const snap=HS.g!=sc||dt<=0,k=snap?1:1-Math.exp(-dt*20),ky=snap?1:1-Math.exp(-dt*42);HS.g=sc;
  HS.x+=(base-HS.x)*k;HS.z+=(z-HS.z)*k;for(let f=1;f<=5;f++){const h=HS.f[f],g=t[f];if(g.z>=.6&&z)g.z-=.07*z;h.x+=(g.x-h.x)*k;h.z+=(g.z-h.z)*k;h.y+=(g.y-h.y)*ky}
- const an=hold?pv:nx&&(learn?nx==sc.notes[sc.idx]:nx.t-sc.pos<.9)?nx:null;HS.act=an?an.f:0;if(an)HS.c=ncol(an)}
+ const an=hold?pv:nx&&(learn?sc.notes[sc.idx]&&nx.t==sc.notes[sc.idx].t:nx.t-sc.pos<.9)?nx:null;HS.act=an?an.f:0;if(an)HS.c=ncol(an)}
 
 /* a nail bed and two sets of creases for each finger, given to the shader in rest-pose space */
 const NAIL=new Float32Array(15),SIDE=new Float32Array(15),FWD=new Float32Array(15),CREASE=new Float32Array(15);
@@ -788,9 +797,13 @@ function flat2d(){const bg=ctx.createLinearGradient(0,0,0,CH);bg.addColorStop(0,
 const EARLY=.6,LATE=.6;
 class Game{
  constructor(song,mode,spd,phr){this.s=song;this.mode=mode;const k=60/(song.bpm*spd);this.spb=k;
-  this.notes=song.p.notes.map(n=>({m:n.m,f:n.f,h:n.h,t:n.t*k,d:n.d*k,st:0,hT:0}));this.end=song.p.len*k;this.hn=[0,1].map(h=>this.notes.filter(n=>n.h==h));
-  this.pos=mode=='play'?-3:mode=='learn'?-1.8:-2;this.idx=0;this.hits=0;this.wrong=0;this.miss=0;this.streak=0;this.best=0;this.score=0;this.clean=true;this.run=true;this.wait=false;this.loud=false;this.t0=T;this.off=0;this.last=null;this.skip=null;
+  const mk=n=>({m:n.m,f:n.f,h:n.h,t:n.t*k,d:n.d*k,st:0,hT:0});this.notes=song.p.notes.map(n=>{const q=mk(n);if(n.b){q.b=mk(n.b);q.b.up=q}return q});
+  this.low=this.notes.map(n=>n.b).filter(Boolean);this.all=this.notes.concat(this.low).sort((a,b)=>a.t-b.t);this.end=song.p.len*k;this.hn=[0,1].map(h=>this.all.filter(n=>n.h==h));
+  this.pos=mode=='play'?-3:mode=='learn'?-1.8:-2;this.idx=0;this.hits=0;this.wrong=0;this.miss=0;this.streak=0;this.best=0;this.score=0;this.clean=true;this.run=true;this.wait=false;this.loud=false;this.t0=T;this.off=0;this.last=null;this.lastLow=null;this.skip=null;
   if(phr){this.ph=this.phrases();this.pi=0;this.tries=0;this.stage='start'}}
+ /* true while phrase practice is playing to you or between tries, so nothing is asked of you */
+ get end1(){return this.ph&&this.pi<this.ph.length?this.ph[this.pi][1]:this.notes.length} // first note that isn't being asked for yet
+ get away(){return !!this.ph&&this.stage!='play'&&this.pi<this.ph.length}
  /* phrase practice: the song in short bits. Each bit is played to you, then you play it at your own pace, and it
     comes round again until you get through it with no wrong note. A bit ends at a rest or a long note, after 4 notes or more */
  phrases(){const N=this.notes,k=this.spb,bar=this.s.bar,out=[];let a=0;
@@ -802,7 +815,7 @@ class Game{
  phrase(dt){const N=this.notes,P=this.ph[this.pi];if(!P)return false;const[a,b]=P,lead=1.1;
   if(this.stage=='start'){this.stage='listen';this.pos=N[a].t-.7;this.li=a;toast('Listen: phrase '+(this.pi+1)+' of '+this.ph.length);return true}
   if(this.stage=='listen'){this.pos+=dt;
-   while(this.li<b&&N[this.li].t<=this.pos){const n=N[this.li++],v=synth(n.m,.75,n.d+.3);if(v)DV.push([v,T+n.d*.92]);flash(n.m,'demo',n.d,ncol(n));fxHit(n.m,'',ncol(n),1)}
+   while(this.li<b&&N[this.li].t<=this.pos){const u=N[this.li++];for(const n of u.b?[u,u.b]:[u]){const v=synth(n.m,n.up?.5:.75,n.d+.3);if(v)DV.push([v,T+n.d*.92]);flash(n.m,'demo',n.d,ncol(n));fxHit(n.m,'',ncol(n),1)}}
    if(this.li>=b&&this.pos>N[b-1].t+Math.min(N[b-1].d,1.2)+.35){this.stage='play';this.pos=N[a].t-lead;this.w0=this.wrong;toast('Your turn')}
    return true}
   if(this.stage=='wait'){this.tw-=dt;if(this.tw<=0)this.stage=this.next;return true}
@@ -810,39 +823,68 @@ class Game{
   const w=this.wrong-this.w0,x=L?L.x+L.w/2:CW/2,y=L?L.hitY:0;
   if(!w){this.pi++;this.tries=0;TX.push({x,y:y-40,t:this.pi<this.ph.length?'Phrase '+this.pi+' done!':'Every phrase done!',l:1.4,c:GOLD});
    if(this.pi>=this.ph.length)return false;this.stage='wait';this.tw=.9;this.next='start';return true}
-  this.tries++;for(let i=a;i<b;i++){N[i].st=0;N[i].hT=0}this.idx=a;this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;
+  this.tries++;for(let i=a;i<b;i++)for(const n of N[i].b?[N[i],N[i].b]:[N[i]]){n.st=0;n.hT=0;n.mic=false}this.idx=a;this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;
   TX.push({x,y:y-60,t:'Again: '+w+(w>1?' wrong notes':' wrong note'),l:1.6,bad:1});
   this.stage='wait';this.tw=1.1;
   if(this.tries%2==0){this.next='start'}else{this.next='play';this.pos=N[a].t-lead;this.w0=this.wrong}
   return true}
  update(dt){
   const N=this.notes;if(this.ph&&this.phrase(dt))return;
-  if(this.mode=='learn'){const n=N[this.idx];let p=this.pos+dt;if(n&&p>=n.t){p=n.t;this.wait=true}else this.wait=false;this.pos=p}
+  if(this.mode=='learn'){const n=N[this.idx];let p=this.pos+dt;if(n&&p>=n.t){p=n.t;this.wait=true}else this.wait=false;this.pos=p;
+   // the microphone missed half of the very last pair: nothing follows to carry the lesson on, so let it go
+   if(n&&this.idx==this.end1-1&&n.b&&n.mic&&(n.st||n.b.st==1)&&T-Math.max(n.hT,n.b.hT)>2.5){if(n.st){this.dropLow(n.b);this.onward()}else if([12,19,24,28,31].includes(n.m-n.b.m)){this.hit(n,'Got it',50);this.onward()}}}
   else{this.pos+=dt;
-   if(this.mode=='demo')while(this.idx<N.length&&N[this.idx].t<=this.pos){const n=N[this.idx];n.st=1;n.hT=T;this.idx++;fxHit(n.m,'',ncol(n));if(this.loud){const v=synth(n.m,.75,n.d+.4);DV.push([v,T+n.d*.92])}flash(n.m,'demo',n.d,ncol(n))}
-   else{for(const n of N)if(n.st==0&&this.pos-n.t-this.off>LATE){n.st=2;this.miss++;this.streak=0;flash(n.m,'miss')}while(this.idx<N.length&&N[this.idx].st)this.idx++}}
+   if(this.mode=='demo')while(this.idx<N.length&&N[this.idx].t<=this.pos){const u=N[this.idx++];for(const n of u.b?[u,u.b]:[u]){n.st=1;n.hT=T;fxHit(n.m,'',ncol(n));if(this.loud){const v=synth(n.m,n.up?.5:.75,n.d+.4);DV.push([v,T+n.d*.92])}flash(n.m,'demo',n.d,ncol(n))}}
+   else{for(const n of N)if(n.st==0&&this.pos-n.t-this.off>LATE){n.st=2;this.miss++;this.streak=0;flash(n.m,'miss')}for(const b of this.low)if(b.st==0&&this.pos-b.t-this.off>LATE)this.dropLow(b);while(this.idx<N.length&&N[this.idx].st)this.idx++}}
   if(this.idx>=N.length&&this.pos>this.end+1)this.finish()}
  /* Was that the right note? A right note is never called wrong for being early or late:
     - playing along, it counts up to EARLY/LATE away, and a note already given up on still counts when it arrives
     - a steady early or late habit (or a slow microphone) is learned and allowed for, and the song eases toward the player's tempo
     - in a lesson, if the microphone misses a note in a quick run, the notes after it carry the lesson on
     - one key heard twice in a moment is one note */
+ /* Low notes (the left hand's part). A step of a lesson with one waits for both keys, in either order.
+    - an octave heard as one sound counts for both hands, since a microphone can't tell them apart
+    - if a low note isn't heard and the next note of the tune is, the lesson carries on
+    - an overtone of a low note just struck is not a wrong key */
+ /* a low note from a step either side, when the microphone has missed something: late ones still count, none are wrong */
+ lowNear(m,i){const N=this.notes,p=N[i-1]&&N[i-1].b;if(p&&p.st==2&&p.m==m){this.hitLow(p);return true}
+  for(let j=Math.max(0,i-1);j<=i+3&&j<N.length;j++)if(N[j].b&&N[j].b.m==m){rec(m,null);return true}return false}
+ onward(){this.idx++;this.clean=true;this.skip=null}
+ dropLow(b){b.st=2;this.miss++;flash(b.m,'miss')}
+ hitLow(b){if(b.st==2)this.miss--;b.st=1;b.hT=T;this.lastLow=b;this.hits++;this.score+=50;fxHit(b.m,'',ncol(b));rec(b.m,1)}
+ lowEcho(m,mic,match){const b=this.lastLow,n=this.last,o=q=>[-12,0,12,19,24,28].includes(m-q.m);return mic&&(b&&T-b.hT<.35&&(o(b)||match(b.m))||n&&n.b&&T-n.hT<.35&&(o(n)||match(n.m)))}
  handle(m,src,lag=0){
-  if(!this.run||this.mode=='demo'||this.ph&&this.stage!='play'&&this.pi<this.ph.length)return;
+  if(!this.run||this.mode=='demo'||this.away)return;
   const N=this.notes,mic=src=='mic',match=t=>m==t||(mic&&S.oct&&((m-t)%12+12)%12==0);
-  if(this.pos<-1.6&&!(N[0]&&match(N[0].m))){rec(m,null);return}
+  if(this.pos<-1.6&&!(N[0]&&(match(N[0].m)||N[0].b&&match(N[0].b.m)))){rec(m,null);return}
   const echo=mic&&this.last&&match(this.last.m)&&T-this.last.hT<.3;
-  if(this.mode=='learn'){const i=this.idx,n=N[i];if(!n)return;
-   if(match(n.m)){this.hit(n,this.clean?'Perfect':'Got it',(this.clean?100:50)+Math.min(this.streak+1,20)*5);this.idx++;this.clean=true;this.skip=null}
+  // the pair just played, heard again a moment later
+  if(mic&&[this.last,this.lastLow].some(q=>q&&(q.b||q.up)&&T-q.hT<.2&&match(q.m)))return;
+  if(this.mode=='learn'){const i=this.idx,n=N[i],E=this.end1;if(i>=E)return;const b=n.b;
+   if(b){const one=mic&&(n.m-b.m)%12==0,isB=!b.st&&match(b.m),isN=!n.st&&match(n.m);
+    if(isB&&(one||m==b.m||!isN)){this.hitLow(b);n.mic=mic;if(!one||n.st){if(n.st)this.onward();hearFor();return}}
+    else if(n.st){ // the tune's note is in, the low one isn't
+     if(this.lowEcho(m,mic,match))return;const q=N[i+1],q2=N[i+2];
+     if(q&&(match(q.m)||q.b&&match(q.b.m))||mic&&q2&&match(q2.m)){this.dropLow(b);this.onward();return this.handle(m,src,lag)}
+     if(match(n.m))return; // both keys pressed again
+     this.wrong++;this.streak=0;fxBad(m,b.m);rec(m,0,b.m);return}
+    // the low note is in and the next note of the tune arrives: this one was played with it, but hidden under its overtones
+    else if(!isN&&mic&&b.st==1&&N[i+1]&&match(N[i+1].m)&&!this.lowEcho(m,mic,match)){this.hit(n,'Got it',50);this.onward();return this.handle(m,src,lag)}
+    else if(!isN&&b.st&&(m==b.m||this.lowEcho(m,mic,match)||mic&&this.lowNear(m,i)))return}
+   else if(!match(n.m)&&(this.lowEcho(m,mic,match)||mic&&this.lowNear(m,i)))return;
+   if(match(n.m)){this.hit(n,this.clean?'Perfect':'Got it',(this.clean?100:50)+Math.min(this.streak+1,20)*5);n.mic=mic;if(!b||b.st)this.onward()}
    else if(echo||mic&&this.skip&&match(this.skip.m)&&T-this.skip.t<.3)return;
    else{
     // a missed note: this one is one or two ahead of the lesson. Wait for the next to confirm it, then catch up
-    const at=mic&&this.last?[i+1,i+2,i+3].filter(j=>N[j]&&match(N[j].m)):[],go=this.skip&&T-this.skip.t<2.5?at.find(j=>this.skip.at.includes(j-1)||this.skip.at.includes(j-2)):at.find(j=>j==N.length-1&&j==i+1);
-    if(go){for(let j=i;j<go;j++){N[j].st=1;N[j].hT=T}this.idx=go+1;this.hit(N[go],'Got it',50);this.skip=null;this.clean=true}
+    const at=mic&&this.last?[i+1,i+2,i+3].filter(j=>j<E&&match(N[j].m)):[],go=this.skip&&T-this.skip.t<2.5?at.find(j=>this.skip.at.includes(j-1)||this.skip.at.includes(j-2)):at.find(j=>j==E-1&&j==i+1);
+    if(go){for(let j=i;j<go;j++){N[j].st=1;N[j].hT=T;const l=N[j].b;if(l&&!l.st){l.st=1;l.hT=T}}this.idx=go;this.hit(N[go],'Got it',50);N[go].mic=mic;this.skip=null;this.clean=true;if(!N[go].b)this.onward()}
     else if(at.length&&at[0]<i+3&&!this.skip&&T-this.last.hT<(N[at[0]].t-N[i-1].t)*1.5+.4){this.skip={at,t:T,m};rec(m,null)}
     else{this.wrong++;this.streak=0;this.clean=false;this.skip=at.length?{at,t:T,m}:null;fxBad(m,n.m);rec(m,0,n.m)}}}
   else{const p=this.pos-lag;let best=null,bd=9;
    for(let i=Math.max(0,this.idx-6);i<N.length;i++){const n=N[i];if(n.t-p>EARLY)break;if(n.st==1||!match(n.m)||p-n.t>LATE+.3)continue;const d=Math.abs(p-n.t-this.off)+(n.st==2?.2:0);if(d<bd){bd=d;best=n}}
+   let lb=null,ld=9;for(const b of this.low){if(b.t-p>EARLY)break;if(b.st==1||!match(b.m)||p-b.t>LATE+.3)continue;const d=Math.abs(p-b.t-this.off)+(b.st==2?.2:0);if(d<ld){ld=d;lb=b}}
+   if(lb){const both=mic&&best&&lb.up==best,x=best&&(m==best.m||Math.abs(m-best.m)<Math.abs(m-lb.m));if(both||m==lb.m||!x){this.hitLow(lb);if(!both){hearFor();return}}}
+   if(!(best&&m==best.m)&&!(best&&!echo)&&this.lowEcho(m,mic,match))return;
    if(best&&!(echo&&best.t-p>.2)){const d=p-best.t,r=d-this.off;if(best.st==2)this.miss--;
     this.hit(best,Math.abs(r)<.11?'Perfect':Math.abs(r)<.26?'Good':r<0?'Early':'Late',Math.round((Math.abs(r)<.11?300:150)*(1+Math.min(this.streak+1,30)/30)));
     this.off=Math.max(-.15,Math.min(.2,this.off+r*.2));if(Math.abs(r)>.06)this.pos-=(r-Math.sign(r)*.06)*.5}
@@ -944,9 +986,9 @@ function layout(R,rng,kbH){
  const hitY=R.y+R.h-kbH;
  return L={lo:whites[0],hi:whites[whites.length-1],whites,blacks,pos,ww,x:R.x,w:R.w,hitY,bot:R.y+R.h,bh:kbH*.61,top:R.y}}
 function rect(el){const r=el.getBoundingClientRect();return{x:r.left,y:Math.round(r.top),w:r.width,h:Math.round(r.height)}}
-function targets(sc){if(!sc)return[];if(INTRO&&sc==G)return[sc.notes[0]];if(sc.mode=='demo')return[];const out=[];
- if(sc.ph&&sc.stage!='play'&&sc.pi<sc.ph.length)return out;if(sc.mode=='learn'){const n=sc.notes[sc.idx];if(n&&n.t-sc.pos<2.2)out.push(n)}
- else for(let i=sc.idx;i<sc.notes.length;i++){const n=sc.notes[i];if(n.t-sc.pos>.7)break;if(!n.st)out.push(n)}
+function targets(sc){if(!sc)return[];const wb=n=>n.b?[n,n.b]:[n];if(INTRO&&sc==G)return wb(sc.notes[0]);if(sc.mode=='demo')return[];const out=[];
+ if(sc.away)return out;if(sc.mode=='learn'){const n=sc.notes[sc.idx];if(n&&n.t-sc.pos<2.2)out.push(...wb(n).filter(q=>!q.st))}
+ else for(const n of sc.all){if(n.t-sc.pos>.7)break;if(!n.st)out.push(n)}
  return out}
 const KP=new Float32Array(128);
 const LOOK=()=>view=='home'?3:3.1;
@@ -970,11 +1012,11 @@ function drawStage(R,sc){
   const spb=sc.spb;const up=sc.s.up||0;for(let b=Math.max(up?-1:0,Math.ceil(sc.pos/spb-up));;b++){const d=((b+up)*spb-sc.pos)*pxs;if(d>D)break;const bar=b%sc.s.bar==0,h=(bar?2.4:1.4)*(1+d*PJ.k);Q(12,R.x+sx,hitY-d-h/2,R.w,h,bar?[255,214,150]:[150,140,220],bar?.34:.13,0,0,0,1,1)}
   for(const n of tg){const p=L.pos[n.m];if(p)Q(7,p.x-p.w*.25+sx,hitY-D*.75,p.w*1.5,D*.75,ncol(n),.30+.10*Math.sin(T*6),2.2,0,0,1)}
   const cur=sc.notes[sc.idx],vis=[];
-  for(let i=Math.max(0,sc.idx-8);i<sc.notes.length;i++){const n=sc.notes[i],d0=(n.t-sc.pos)*pxs;if(d0>D)break;vis.push(n)}
+  for(const n of sc.all){if(n.t+n.d<sc.pos-1)continue;const d0=(n.t-sc.pos)*pxs;if(d0>D)break;vis.push(n)}
   for(let i=vis.length-1;i>=0;i--){const n=vis[i],p=L.pos[n.m];if(!p)continue;let d0=(n.t-sc.pos)*pxs,d1=d0+n.d*pxs-5;
    if(n.st!=1){if(d1<-4)continue;if(n.st==2||sc.mode=='demo'||d0<0)d0=Math.max(d0,0)}
    let a=1,gl=0;if(n.st==1){a=sc.mode=='demo'?1:1-(T-n.hT)/.4;if(a<=0)continue;d0=Math.max(d0,0);if(d1<=1)continue;gl=1}
-   const cu=n==cur&&sc.mode!='demo',c=n.st==2?[88,82,116]:ncol(n),ins=p.b?0:p.w*.09,h=Math.max(9,d1-d0);
+   const cu=cur&&(n==cur||n==cur.b)&&sc.mode!='demo',c=n.st==2?[88,82,116]:ncol(n),ins=p.b?0:p.w*.09,h=Math.max(9,d1-d0);
    Q(1,p.x+ins+sx,hitY-d0-h,p.w-ins*2,h,c,a*(n.st==2?.5:1),Math.min(11,p.w*.24,h/2),n.st==2?-.6:cu?1:gl?1.1:.25,(n.t*.37)%1,1,n.st==2?2:26);
    if(n.st!=2&&n.st!=1)labels.push([n,p,d0,d1,c,cu])}
  }
@@ -1108,16 +1150,16 @@ $('#cH').innerHTML='<rect x="28" y="66" width="60" height="38" rx="17" fill="rgb
 let CUE='',HTK='';
 const fname=n=>(G&&G.s.two?(n.h?'left ':'right '):'')+FN[n.f],cap=s=>s[0].toUpperCase()+s.slice(1);
 /* tells the listener which notes are due, so they are picked up sooner. In a quick run the note after next is due too */
-function hearFor(){let ex=[];if(view=='play'&&G&&G.mode!='demo'){const N=G.notes,i=G.idx;ex=G.mode=='learn'?N.slice(i,i+2).filter((q,k)=>!k||q.t-N[i].t<.6):N.filter(q=>q.st!=1&&q.t-G.pos<EARLY&&G.pos-q.t<LATE);ex=[...new Set(ex.map(q=>q.m))]}
+function hearFor(){let ex=[];if(view=='play'&&G&&G.mode!='demo'){const N=G.notes,i=G.idx;const A=G.all;ex=G.mode=='learn'?N.slice(i,i+2).filter((q,k)=>!k||q.t-N[i].t<.6).flatMap(q=>q.b?[q,q.b]:[q]).filter(q=>!q.st):A.filter(q=>q.st!=1&&q.t-G.pos<EARLY&&G.pos-q.t<LATE);ex=[...new Set(ex.map(q=>q.m))]}
  const k=ex.join();if(k!=EXK){EXK=k;ENG.expect(ex)}}
 function hud(){
- const pl=view=='play'&&G,n=pl&&G.mode!='demo'?(G.mode=='learn'?G.notes[G.idx]:G.notes.find(n=>!n.st)):null;
- const k=n?n.m+'|'+n.f+n.h+S.fing:'';if(k!=CUE){CUE=k;if(n){const c=ncol(n);$('#cue').style.setProperty('--fc','rgb('+lit(c,.35)+')');$('#cH').style.display=S.fing&&n.f?'':'none';$('#cH').classList.toggle('left',!!n.h);$$('#cH [data-f]').forEach(e=>{e.style.opacity=+e.dataset.f==n.f?1:.22});$('#cN').textContent=nm(n.m);$('#cF').textContent=S.fing&&n.f?cap(fname(n)):'';$('#cW').textContent=where(n.m)}}
+ const pl=view=='play'&&G;let n=pl&&G.mode!='demo'?(G.mode=='learn'?G.notes[G.idx]:G.notes.find(n=>!n.st)):null;if(n&&n.st&&n.b)n=n.b;
+ const w=n&&n.b&&!n.b.st?n.b:null,k=n?n.m+'|'+n.f+n.h+S.fing+(w?w.m:''):'';if(k!=CUE){CUE=k;if(n){const c=ncol(n);$('#cue').style.setProperty('--fc','rgb('+lit(c,.35)+')');$('#cH').style.display=S.fing&&n.f?'':'none';$('#cH').classList.toggle('left',!!n.h);$$('#cH [data-f]').forEach(e=>{e.style.opacity=+e.dataset.f==n.f?1:.22});$('#cN').textContent=nm(n.m);$('#cF').textContent=S.fing&&n.f?cap(fname(n)):'';$('#cW').textContent=w?'and '+nm(w.m)+(S.fing?', '+fname(w):''):where(n.m);$('#cue').classList.toggle('low',!!w)}}
  hearFor();
  if(M.on)$('#micB').style.setProperty('--lv',Math.min(1,Math.sqrt(M.rms*6)).toFixed(2));
  if(view=='home')return;
  $('#mL').disabled=!!INTRO||SCRT<=0;$('#mR').disabled=!!INTRO||SCRT>=52-VW;
- $('#cue').hidden=!n||!!INTRO||!!(G&&G.ph&&G.stage!='play');const ht=Math.round($('#hud').getBoundingClientRect().bottom+6)+'px';if(ht!=HTK){HTK=ht;document.documentElement.style.setProperty('--ht',ht);$('#stage').style.top=ht}
+ $('#cue').hidden=!n||!!INTRO||!!(G&&G.away);const ht=Math.round($('#hud').getBoundingClientRect().bottom+6)+'px';if(ht!=HTK){HTK=ht;document.documentElement.style.setProperty('--ht',ht);$('#stage').style.top=ht}
  if(!pl)return;$('#prog').style.transform='scaleX('+Math.max(0,Math.min(1,G.pos/G.end))+')';
  $('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Watching':G.ph?'phrase '+Math.min(G.pi+1,G.ph.length)+' of '+G.ph.length:G.streak>1?G.streak+' in a row':'score'}
 function tunerShow(m){if(view!='free'||REC)return;$('#tn').textContent=nm(m);$('#tf').textContent=M.f.toFixed(1)+' Hz · '+(M.cents>0?'+':'')+Math.round(M.cents)+' cents';$('#needle').style.transform=`translateX(${Math.max(-50,Math.min(50,M.cents))/50*(($('.meter').clientWidth/2)-6)}px)`}
@@ -1132,11 +1174,11 @@ function stopDemo(){for(const d of DV)if(d[0])d[0].stop();DV.length=0}
 /* the start of a song: full keyboard, zoom to the hand's place, then Ready (watching starts by itself) */
 function beginIntro(quick){INTRO={t:quick||RM?Z1:0,z:quick||RM?1:0};LR='';const n=G.notes[0],tm=spots(G).map(p=>{const w=p.th+5;return[0,2,4,5,7,9,11][w%7]+12*(Math.floor(w/7)+1)}),mc=m=>m==60?'middle C':nm(m);
  $('#rdH').textContent=G.s.two?'Use both hands':'Right thumb on '+nm(tm[0]);
- $('#rdW').textContent=(G.s.two?'Left thumb on '+mc(tm[1])+', right thumb on '+mc(tm[0])+'. ':tm[0]==60?'That is middle C. ':'That is '+where(tm[0])+'. ')+(n.f==1&&!G.s.two?'Your thumb plays first.':'Your '+fname(n)+' plays first, on '+mc(n.m)+'.');introStep(0)}
+ $('#rdW').textContent=(G.s.two?'Left thumb on '+mc(tm[1])+', right thumb on '+mc(tm[0])+'. ':tm[0]==60?'That is middle C. ':'That is '+where(tm[0])+'. ')+(n.b?'Both play together: '+fname(n.b)+' on '+mc(n.b.m)+', '+fname(n)+' on '+mc(n.m)+'.':n.f==1&&!G.s.two?'Your thumb plays first.':'Your '+fname(n)+' plays first, on '+mc(n.m)+'.');introStep(0)}
 function introStep(dt){INTRO.t+=dt;const demo=G.mode=='demo',up=INTRO.t>=Z1&&!paused;if(up&&demo){ready();return}$('#ready').hidden=!up||demo}
 function ready(){INTRO=null;$('#ready').hidden=true;HOLD=0;LK='';if(G.mode!='demo'&&!M.on&&M.state!='blocked')toast('Tap the lit key, or tap the microphone to play a real piano.')}
 $('#rdB').onclick=()=>{audio();if(INTRO&&!paused)ready()};
-function startGame(quick){audio();REC=false;clearTR();fsOn();const s=byId(S.song),mode=S.mode=='watch'?'demo':S.mode=='phrase'?'learn':S.mode;warm(s.p.notes.map(n=>n.m));
+function startGame(quick){audio();REC=false;clearTR();fsOn();const s=byId(S.song),mode=S.mode=='watch'?'demo':S.mode=='phrase'?'learn':S.mode;warm(s.p.notes.flatMap(n=>n.b?[n.m,n.b.m]:[n.m]));
  G=new Game(s,mode,S.speed,S.mode=='phrase');if(mode=='demo')G.loud=true;FB.length=0;$('#title').textContent=s.title;setView('play');hide('#sRes');hide('#sPause');paused=false;beginIntro(quick);wake();}
 function openFree(r){audio();fsOn();G=null;FB.length=0;REC=r;clearTR();setView('free');$('#title').textContent=r?'Transcribe':'Free play';wake();if(r&&!M.on&&M.state!='blocked')micOn();if(!r)toast('Swipe above the keys to move along the piano.');warm([60,62,64,65,67,69,71,72,61,63,66,68,70])}
 function togglePause(){if(view!='play'||!G||!G.run)return;paused=!paused;$('#play').classList.toggle('paused',paused);if(INTRO)introStep(0);if(paused){$('#pInfo').textContent=Math.round(Math.max(0,Math.min(1,G.pos/G.end))*100)+'% through';stopDemo();show('#sPause')}else hide('#sPause')}
@@ -1161,7 +1203,7 @@ const tile=s=>`<button class="tile" data-id="${s.id}" style="--h:${hue(s)}" aria
 function renderSongs(){$('#songs').innerHTML=SONGS.filter(inCat).map(tile).join('')+`<button class="tile" data-all style="--h:250;justify-content:center;align-items:center"><b>See all ${SONGS.length}</b></button>`;$('#allg').innerHTML=SONGS.map(tile).join('')}
 function headline(){const s=byId(S.song);$('#hT').textContent=s.title;$('#hS').innerHTML=`<span>${s.by}</span><span>${LV[s.lvl]}</span><span>${s.two?'Two hands':s.p.notes.length+' notes'}</span>${best(s)?`<b aria-label="Best: ${best(s)} stars">${'★'.repeat(best(s))}${'☆'.repeat(3-best(s))}</b>`:''}`}
 function syncCtl(){const ck=(q,f)=>$$(q).forEach(b=>b.setAttribute('aria-checked',f(b.dataset.v)));ck('#cats button',v=>v==S.cat);ck('#modes button',v=>v==S.mode);
- const t={tHand:S.hand,tTwo:S.two,tNames:S.names,tOct:S.oct,tFing:S.fing,tVoice:S.voice!==false,tSnd:S.sound,tFull:S.full};for(const k in t)$('#'+k).setAttribute('aria-checked',!!t[k]);
+ const t={tHand:S.hand,tTwo:S.two,tLow:S.low,tNames:S.names,tOct:S.oct,tFing:S.fing,tVoice:S.voice!==false,tSnd:S.sound,tFull:S.full};for(const k in t)$('#'+k).setAttribute('aria-checked',!!t[k]);$('#tTwo').disabled=S.low;
  const sp=(SPD.find(x=>x[0]==S.speed)||SPD[1])[1];$('#spd').textContent=$('#pSpd').textContent='Speed '+sp;$('#spd').setAttribute('aria-label','Speed '+sp+', tap to change');
  $('#start').textContent=S.mode=='learn'?'Start lesson':S.mode=='phrase'?'Practise phrases':S.mode=='play'?'Play along':'Watch it played'}
 function pick(id){S.song=id;save();$$('.tile[data-id]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.id==id));HD=new Game(byId(id),'demo',1);HD.pos=-.5;headline();audio()}
@@ -1171,9 +1213,9 @@ function toTile(){const el=$(`#songs .tile[data-id="${S.song}"]`);if(el)$('#song
 $('#cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.cat=b.dataset.v;save();renderSongs();syncCtl();$('#songs').scrollLeft=0};
 $('#modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.mode=b.dataset.v;save();syncCtl()};
 const nextSpd=()=>{const i=SPD.findIndex(x=>x[0]==S.speed);S.speed=SPD[(i+1)%3][0];save();syncCtl()};$('#spd').onclick=nextSpd;
-$('#pSpd').onclick=()=>{const o=G.spb;nextSpd();const k=60/(G.s.bpm*S.speed),q=k/o;G.spb=k;G.pos*=q;G.end*=q;for(const n of G.notes){n.t*=q;n.d*=q}};
+$('#pSpd').onclick=()=>{const o=G.spb;nextSpd();const k=60/(G.s.bpm*S.speed),q=k/o;G.spb=k;G.pos*=q;G.end*=q;for(const n of G.all){n.t*=q;n.d*=q}};
 for(const[k,p]of[['tHand','hand'],['tNames','names'],['tOct','oct'],['tFing','fing'],['tSnd','sound'],['tFull','full']])$('#'+k).onclick=()=>{S[p]=!S[p];save();syncCtl()};
-$('#tTwo').onclick=()=>{S.two=!S.two;save();handOut(S.two);HD=demoGame();headline();syncCtl()};
+for(const[k,p]of[['tTwo','two'],['tLow','low']])$('#'+k).onclick=()=>{S[p]=!S[p];save();handOut(S.two,S.low);HD=demoGame();headline();syncCtl()};
 $('#tVoice').onclick=()=>{S.voice=S.voice===false;save();syncCtl();ENG.set()};
 $('#micA').onclick=$('#micB').onclick=$('#micC').onclick=()=>{if(M.state=='blocked')show('#sMic');else if(M.on)toast('Already listening.');else micOn()};
 $('#opt').onclick=()=>show('#sOpt');
