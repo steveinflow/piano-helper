@@ -380,44 +380,35 @@ function synth(m,v=.8,len=1.4){
  for(const[ty,mul,a]of[['triangle',1,1],['sine',2,.32],['sine',3,.1],['sine',1.003,.45]]){const o=ac.createOscillator(),og=ac.createGain();o.type=ty;o.frequency.value=f*mul;og.gain.value=a;o.connect(og);og.connect(fl);o.start(t);o.stop(t+dec+.05)}
  return{stop(){const n=ac.currentTime;try{if(g.gain.cancelAndHoldAtTime)g.gain.cancelAndHoldAtTime(n);else{g.gain.cancelScheduledValues(n);g.gain.setValueAtTime(.1,n)}g.gain.exponentialRampToValueAtTime(.0001,n+.35)}catch(e){}}}}
 
-/* microphone + pitch (YIN) */
-const M={on:false,an:null,buf:null,sr:48000,lt:0,rms:0,noise:.004,cand:null,cnt:0,cur:null,peak:0,low:1,quiet:0,mute:0,f:0,cents:0,state:'off'};
-/* pitch: YIN at two resolutions, so every piano key from A0 to C8 is covered.
-   The newest 2048 samples give 70 Hz and up; the bottom octaves use the whole 4096, low-passed and thinned. */
-const YW=1024,YB=new Float32Array(1400),DL=new Float32Array(1024);
-function yinCore(x,off,W,tMin,tMax,thr){
- YB[0]=1;let run=0,tau=-1;tMin=Math.max(2,tMin);
- for(let t=1;t<=tMax;t++){let s=0;for(let j=0;j<W;j++){const d=x[off+j]-x[off+j+t];s+=d*d}run+=s;YB[t]=run?s*t/run:1;
-  if(tau>0){if(YB[t]<YB[tau])tau=t;else break}else if(t>=tMin&&YB[t]<thr)tau=t}
- if(tau<1)return null;
- const p=YB[tau-1],q=YB[tau],r=tau+1<=tMax?YB[tau+1]:q,den=p+r-2*q;
- return{tau:den?tau+(p-r)/(2*den):tau,c:1-q}}
-function pitch(x,sr){const n=x.length,o=Math.max(0,n-2048);
- const a=yinCore(x,o,YW,Math.floor(sr/4400),Math.min(Math.floor(sr/70),n-o-YW-1),.15);
- if(a)return{f:sr/a.tau,c:a.c};
- if(n<4096)return null;
- // bass: keep only what lies below about 600 Hz, where a piano string's overtones still line up
- for(let i=0;i<254;i++){let k=n-4096+i*16,v=0;for(let j=0;j<32;j++)v+=x[k+j];DL[i]=v/32}
- const s16=sr/16,b=yinCore(DL,0,126,Math.floor(s16/100),Math.min(Math.floor(s16/25),126),.2);
- return b?{f:s16/b.tau,c:b.c,low:1}:null}
+/* microphone: the audio worklet hands every 256 new samples straight to the note detector, which runs in its own
+   background thread (a Web Worker), so a busy screen never delays a note. */
+const M={on:false,an:null,buf:null,sr:48000,lt:0,rms:0,mute:0,f:0,cents:0,state:'off',w:null,nd:null,ws:null};
 async function micOn(){
  if(M.on)return;
  try{
   const ac=audio();
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('none');
-  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-  M.an=ac.createAnalyser();M.an.fftSize=4096;ac.createMediaStreamSource(st).connect(M.an);
-  M.buf=new Float32Array(4096);M.sr=ac.sampleRate;
-  // feed the detector exact 28 ms steps straight from the audio stream, so it doesn't depend on the screen's frame rate
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,latency:0}});
+  const src=ac.createMediaStreamSource(st);M.sr=ac.sampleRate;
+  M.an=ac.createAnalyser();M.an.fftSize=4096;src.connect(M.an);M.buf=new Float32Array(4096);
   try{if(ac.audioWorklet&&window.AudioWorkletNode){
-   const src=`class Tap extends AudioWorkletProcessor{constructor(o){super();this.n=4096;this.h=o.processorOptions.hop;this.r=new Float32Array(this.n);this.w=0;this.c=0}
-    process(ins){const x=ins[0]&&ins[0][0];if(!x)return true;const r=this.r,n=this.n;
-     for(let k=0;k<x.length;k++){r[this.w]=x[k];this.w=(this.w+1)%n;if(++this.c>=this.h){this.c=0;const o=new Float32Array(n);o.set(r.subarray(this.w));o.set(r.subarray(0,this.w),n-this.w);this.port.postMessage(o,[o.buffer])}}
+   const H=M.sr>60000?512:256;
+   const code=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(${H});this.n=0;this.out=this.port;
+     this.port.onmessage=e=>{if(e.data&&e.data.port)this.out=e.data.port}}
+    process(ins){const x=ins[0]&&ins[0][0];if(!x)return true;
+     for(let k=0;k<x.length;k++){this.b[this.n++]=x[k];if(this.n==${H}){this.out.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(${H});this.n=0}}
      return true}}registerProcessor('tap',Tap)`;
-   const url=URL.createObjectURL(new Blob([src],{type:'application/javascript'}));await ac.audioWorklet.addModule(url);
-   const tap=new AudioWorkletNode(ac,'tap',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{hop:Math.round(ac.sampleRate*.028)}});
-   ac.createMediaStreamSource(st).connect(tap);const z=ac.createGain();z.gain.value=0;tap.connect(z);z.connect(ac.destination);
-   tap.port.onmessage=e=>frameIn(e.data);M.tap=tap}}catch(e){M.tap=null}
+   await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));
+   const tap=new AudioWorkletNode(ac,'tap',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+   src.connect(tap);const z=ac.createGain();z.gain.value=0;tap.connect(z);z.connect(ac.destination);
+   try{ // detector in a worker, wired straight to the worklet
+    const wsrc=makeFFT+'\n'+makeND+'\nlet d=null,strict=true,k=0;onmessage=e=>{const m=e.data;if(m.sr)d=makeND(m.sr);if("strict" in m)strict=m.strict;'+
+     'if(m.port)m.port.onmessage=v=>{const o=d.push(v.data,strict);if(o.hits.length||o.end||o.tune!=null||++k%6==0)postMessage(o)}}';
+    const w=new Worker(URL.createObjectURL(new Blob([wsrc],{type:'application/javascript'})));
+    const ch=new MessageChannel();w.postMessage({sr:M.sr,strict:S.voice!==false,port:ch.port2},[ch.port2]);tap.port.postMessage({port:ch.port1},[ch.port1]);
+    w.onmessage=e=>detOut(e.data);M.w=w;M.ws=S.voice!==false}
+   catch(e){M.w=null;M.nd=makeND(M.sr);tap.port.onmessage=e=>detOut(M.nd.push(e.data,S.voice!==false))}
+   M.tap=tap}}catch(e){M.tap=null}
   M.on=true;setMic('on');toast('Listening. Play a note on your piano.');
  }catch(e){setMic('blocked');show('#sMic')}}
 function setMic(s){M.state=s;for(const el of[$('#micA'),$('#micB')])el.dataset.s=s;
@@ -425,8 +416,8 @@ function setMic(s){M.state=s;for(const el of[$('#micA'),$('#micB')])el.dataset.s
  $('#micS').textContent=s=='on'?'Play your piano and each note is checked as you go':s=='blocked'?'Tap the on-screen keys instead, or open the standalone copy':'Listens to a real piano and checks each note you play';
  $('#hear').textContent=s=='on'?'…':s=='blocked'?'Blocked':'Off';
  $('#tmsg').hidden=s=='on'}
-/* piano note detector: a note counts only after a sharp attack (one burst of new sound, already near full
-   loudness) followed by a steady pitch. Talking swells into each syllable and its pitch wanders, so it is ignored. */
+/* piano note detector (see makeND): an attack opens a note; its pitch is read from the new sound alone, every 5 ms,
+   and the note is reported as soon as the readings agree, about 20-30 ms after the key is struck. */
 function makeFFT(n) {
   const lv = Math.log2(n) | 0, rev = new Uint32Array(n), cs = new Float32Array(n / 2), sn = new Float32Array(n / 2);
   for (let i = 0; i < n; i++) { let r = 0; for (let b = 0; b < lv; b++)r |= ((i >> b) & 1) << (lv - 1 - b); rev[i] = r }
@@ -442,104 +433,222 @@ function makeFFT(n) {
     }
   }
 }
-const LOWMIN=.03;
-function makeDet(sr){
- const N=2048,fft=makeFFT(N),win=new Float32Array(N),re=new Float32Array(N),im=new Float32Array(N),bin=sr/N;
- for(let i=0;i<N;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(N-1));
- const kMax=Math.min(N/2-2,Math.round(6000/bin));
- // harmonic comb: for each key, the bins where its (slightly stretched) harmonics should be
- const CL=33,CH=100,HN=10,comb=[];
- for(let m=CL;m<=CH;m++){const f0=440*2**((m-69)/12),B=1e-4*Math.exp((m-48)/25),hs=[];
-  for(let h=1;h<=HN;h++){const fh=h*f0*Math.sqrt(1+B*h*h);if(fh/bin>=kMax-1)break;const half=Math.max(.6,fh*.025/bin);hs.push([Math.max(1,Math.round(fh/bin-half)),Math.min(kMax,Math.round(fh/bin+half)),h**-.3])}
-  comb.push(hs)}
- const SS=new Float32Array(CH-CL+1);
- function specPitch(A){let best=-1,bs=0,tot=0;
-  for(let i=0;i<comb.length;i++){let sc=0;for(const[a,b,w]of comb[i]){let mx=0;for(let k=a;k<=b;k++)if(A[k]>mx)mx=A[k];sc+=w*Math.sqrt(mx)}SS[i]=sc;tot+=sc;if(sc>bs){bs=sc;best=i}}
-  return best<0?null:{m:best+CL,sal:bs/(tot/comb.length),sc:SS}}
- let prev=new Float32Array(kMax+2),cur=new Float32Array(kMax+2),plin=new Float32Array(kMax+2),clin=new Float32Array(kMax+2);const add=new Float32Array(kMax+2);
- // pitch of the sound that just appeared: harmonic sum over what was added to the spectrum
- function newPitch(){let best=null,bs=0;for(let m=40;m<=108;m++){const f0=440*2**((m-69)/12);let sc=0;for(let h=1;h<=8;h++){const b=h*f0/bin;if(b>=kMax-1)break;const k=Math.round(b);sc+=Math.max(add[k-1],add[k],add[k+1])/h**.25}if(sc>bs){bs=sc;best=m}}return best}
- // high notes: the spectrum's own peak is finer than a period of a dozen samples
- function refine(f){const k0=Math.round(f/bin),sp=Math.max(2,Math.round(k0*.03));let k=0,b=0;for(let j=k0-sp;j<=k0+sp;j++)if(j>1&&j<kMax&&clin[j]>b){b=clin[j];k=j}
-  if(!k)return f;const p=Math.log(clin[k-1]+1e-12),q=Math.log(b+1e-12),r=Math.log(clin[k+1]+1e-12),den=p+r-2*q;return(k+(den?(p-r)/(2*den):0))*bin}
- const D={off:0,spr:9,noise:.004,i:0,fr:[],cur:null,quiet:0,on:null,lastOn:-99,sfh:[]};
- return function(xl,strict){
-  const i=D.i++,x=xl.length>N?xl.subarray(xl.length-N):xl;
-  let r=0;for(let k=0;k<N;k++)r+=x[k]*x[k];r=Math.sqrt(r/N);
-  D.noise=r<D.noise?D.noise*.85+r*.15:D.noise*.998+r*.002;
-  const gate=Math.max(.006,D.noise*2.5);
-  // how much new sound appeared since the last step (onset strength)
-  for(let k=0;k<N;k++){re[k]=x[k]*win[k];im[k]=0}
-  fft(re,im);
-  let sf=0;
-  for(let k=2;k<=kMax+1;k++){const a=Math.hypot(re[k],im[k])/N,m=Math.log(1+1000*a);cur[k]=m;clin[k]=a;if(k<=kMax){const d=m-prev[k];if(d>0)sf+=d}}
-  let t=prev;prev=cur;cur=t;
-  const sp=r>gate?specPitch(clin):null;
-  let mf=null,c=0,f=0,low=0;
-  if(r>gate){const y=pitch(xl,sr);if(y&&y.f>26&&y.f<4400){f=y.f>1000?refine(y.f):y.f;mf=69+12*Math.log2(f/440);c=y.c;low=y.low||mf<45?1:0;
-   // a bass reading must come with real energy below 200 Hz, or it is only an echo of higher notes ringing together
-   if(y.low){let lo=0,all=1e-9;const kb=Math.round(200/bin);for(let k=2;k<=kMax;k++){all+=clin[k];if(k<=kb)lo+=clin[k]}if(lo/all<LOWMIN)mf=null}}}
-  // the comb confirms YIN's note, fills in frames YIN can't read (string beating) and fixes octave slips;
-  // the piano's overall tuning (D.off) is learned, so an out-of-tune piano still reads the right keys
-  let fm=mf!=null&&c>(low?.74:strict?.82:.78)?mf-D.off:null,fn=fm!=null?Math.round(fm):null;
-  if(sp&&sp.sal>1.8&&!(fn!=null&&fn<40)){const sn=sp.m;if(sn>=40){
-   if(fm==null){if(!low)fn=sn}
-   else if(Math.abs(fm-sn)<=.75)fn=sn;
-   else{const d=fn-sn;if((Math.abs(d)==12||Math.abs(d)==19||Math.abs(d)==24)&&fn>=CL&&fn<=CH&&sp.sc[sn-CL]>sp.sc[fn-CL]){fm+=sn-fn;fn=sn}}}}
-  const fr={r,sf,low,mf:fm,n:fn};D.fr.push(fr);if(D.fr.length>20)D.fr.shift();
-  const out={r,f,mf,end:false,hit:null,tune:null};
-  if(r<gate){if(++D.quiet>3&&D.cur!==null){D.cur=null;out.end=true}}else D.quiet=0;
-  const hist=D.sfh.slice(-10).sort((a,b)=>a-b),med=hist.length?hist[hist.length>>1]:0;
-  D.sfh.push(sf);if(D.sfh.length>20)D.sfh.shift();
-  const L=D.fr.length;
-  if(r>gate&&sf>Math.max(med*1.8+2,6)){
-   const fresh=!(D.on&&i-D.on.e<=2);
-   if(fresh||sf>D.on.sf){for(let k=2;k<=kMax;k++)add[k]=Math.max(0,clin[k]-plin[k]);const fp=newPitch();
-    if(!fresh){D.on.sf=sf;D.on.fp=fp}else if(i-D.lastOn>2)D.on={e:i,sf,fp,base:plin.slice(),fps:[]}}
-   D.lastOn=i}
-  // the new sound's pitch again on the next steps, against the spectrum from just before the attack
-  if(D.on&&i>D.on.e&&i-D.on.e<=3){const b0=D.on.base;for(let k=2;k<=kMax;k++)add[k]=Math.max(0,clin[k]-b0[k]);D.on.fps.push(newPitch())}
-  t=plin;plin=clin;clin=t;
-  // steady reading for the tuner (no note event)
-  const tw=D.fr.slice(-3).map(q=>q.mf==null?null:q.mf+D.off);
-  if(tw.length==3&&tw.every(v=>v!=null)){const a=(tw[0]+tw[1]+tw[2])/3,n=Math.round(a);if(Math.max(...tw)-Math.min(...tw)<.3&&Math.abs(a-n)<.45){out.tune=n;out.cents=(a-n)*100}}
-  // a note is only accepted shortly after an attack; bass notes need longer to show their pitch
-  const on=D.on;if(!on)return out;
-  const age=i-on.e;
-  if(age>12||age>6&&fr.mf!=null&&!fr.low){D.on=null;return out}
-  const n=strict?3:2;if(age+1<n)return out;
-  const w=D.fr.slice(-n);
-  let note=null;
-  D.spr=9;
-  if(w.every(q=>q.n!=null&&q.n==w[0].n)){const ys=w.filter(q=>q.mf!=null).map(q=>q.mf),lw=w.some(q=>q.low);
-   const spread=ys.length>1?Math.max(...ys)-Math.min(...ys):0;D.spr=ys.length>1?spread:9;
-   if(spread<(strict?(lw?.2:.08):.4)){note=w[0].n;
-    if(ys.length&&!lw){const avg=ys.reduce((a,b)=>a+b,0)/ys.length;if(Math.abs(avg-note)<.5)D.off=Math.max(-.5,Math.min(.5,D.off+.15*(avg-note)))}}}
-  // a ringing older note can make the overall pitch read low; the new sound's own pitch wins then
-  if(on.fp!=null&&note!=null&&on.fp>=52&&note>=45&&note<=on.fp-7&&((on.fp-note)%12||note>=55))note=on.fp;
-  // several notes ringing together hide the pitch; then trust the new sound's own harmonics if they are clear
-  if(note==null&&age>=3&&age<=6&&on.fps.length>=3&&on.fps[1]>=48&&on.fps[0]==on.fps[1]&&on.fps[1]==on.fps[2])note=on.fps[1];
-  if(note==null)return out;
-  if(strict){
-   // piano: one sharp burst of new sound, already near full loudness; a voice swells into each syllable
-   const seg=D.fr.slice(L-1-age),rs=seg.map(q=>q.r),pk=Math.max(...rs);
-   // beating strings keep adding a little new sound after the attack; allow that only when the pitch is rock steady
-   if(seg.length>2&&seg[2].sf>on.sf*(D.spr<.05?.3:.2))return out;
-   if(pk>rs[Math.min(1,rs.length-1)]*1.18)return out;
-   if(rs[rs.length-1]>pk*1.02)return out;
-   // a syllable fades within a few steps; a struck string rings on
-   if(rs[rs.length-1]<pk*.6)return out}
-  D.on=null;if(D.cur!==null)out.end=true;D.cur=note;out.hit=note;return out}}
-let DET=null;
-function detect(now){
- if(!M.on||M.tap||now-M.lt<28)return;M.lt=now;
- M.an.getFloatTimeDomainData(M.buf);frameIn(M.buf)}
-function frameIn(x){if(!M.on)return;
- if(!DET)DET=makeDet(M.sr);
- const o=DET(x,S.voice!==false);M.rms=o.r;
+function makeND(sr) {
+  const H = sr > 60000 ? 512 : 256, RN = 32768, ring = new Float32Array(RN); let pos = 0, fill = 0;
+  // onset spectrum: 512-sample frames every hop
+  const NO = 512, fo = makeFFT(NO), wo = new Float32Array(NO), ore = new Float32Array(NO), oim = new Float32Array(NO);
+  for (let i = 0; i < NO; i++)wo[i] = .5 - .5 * Math.cos(2 * Math.PI * i / (NO - 1));
+  const KO = Math.min(NO / 2 - 1, Math.round(8000 / (sr / NO)));
+  let pm = new Float32Array(KO + 2), cm = new Float32Array(KO + 2);
+  // pitch: NSDF through FFTs of the segment since the attack
+  const ffts = {}, getF = n => ffts[n] || (ffts[n] = { f: makeFFT(n), re: new Float32Array(n), im: new Float32Array(n) });
+  const SEG = new Float32Array(8192), NS = new Float32Array(4097);
+  const D = { noise: .003, odh: [], on: null, last: -1e9, quiet: 0, cur: null, off: 0, hop: 0, tune: null };
+  const get = (a, n, out) => { for (let i = 0; i < n; i++)out[i] = ring[(a + i) & (RN - 1)]; return out };
+  // NSDF of x[0..L) for lags up to tMax; returns best period by McLeod's key-maximum rule
+  function nsdf(x, L, tMin, tMax, K) {
+    const n = 1 << Math.ceil(Math.log2(2 * L)), F = getF(n), re = F.re, im = F.im;
+    for (let i = 0; i < n; i++) { re[i] = i < L ? x[i] : 0; im[i] = 0 }
+    F.f(re, im);
+    for (let i = 0; i < n; i++) { re[i] = re[i] * re[i] + im[i] * im[i]; im[i] = 0 }
+    F.f(re, im); // real input, symmetric: forward FFT again = n * autocorrelation (time-reversed, symmetric)
+    let m = 0; for (let i = 0; i < L; i++)m += x[i] * x[i]; m *= 2;
+    tMax = Math.min(tMax, L - 2);
+    NS[0] = 1;
+    for (let t = 1; t <= tMax + 1; t++) { m -= x[t - 1] * x[t - 1] + x[L - t] * x[L - t]; const rt = re[t] / n; NS[t] = m > 1e-12 ? 2 * rt / m : 0 }
+    // key maxima between positive zero crossings
+    const ks = []; let t = 1; while (t <= tMax && NS[t] > 0) t++;
+    let gm = 0;
+    while (t <= tMax) {
+      while (t <= tMax && NS[t] <= 0) t++;
+      let bt = -1, bv = -1;
+      while (t <= tMax && NS[t] > 0) { if (NS[t] > bv) { bv = NS[t]; bt = t } t++ }
+      if (bt > 0 && bt < tMax) { ks.push([bt, bv]); if (bt >= tMin && bv > gm) gm = bv }
+    }
+    if (!ks.length || gm <= 0) return null;
+    for (const [bt, bv] of ks) {
+      if (bt < tMin || bv < K * gm) continue;
+      const p = NS[bt - 1], q = NS[bt], r = NS[bt + 1], den = p + r - 2 * q, d = den ? (p - r) / (2 * den) : 0;
+      return { tau: bt + d, c: q - .25 * (p - r) * d, ks, gm };
+    }
+    return null;
+  }
+  const at = t => { const k = Math.round(t); return k > 0 && k < 4096 ? NS[k] : 0 };
+  function readPitch(a, L) {
+    const x = get(a, L, SEG);
+    const r = nsdf(x, L, Math.floor(sr / 4500), Math.min(Math.floor(sr / 26), Math.floor(L / 2)), .88);
+    if (!r) return null;
+    const f = sr / r.tau, mf = 69 + 12 * Math.log2(f / 440);
+    return { f, mf, c: r.c, tau: r.tau, dn: at(r.tau * 2), L };
+  }
+  // pitch of the NEW sound since the attack: spectrum after minus spectrum just before (what was already ringing),
+  // then its autocorrelation (inverse FFT of the power), corrected for the window (Boersma's method)
+  const PA = new Float32Array(16384), PB = new Float32Array(16384), RN2 = new Float32Array(8193);
+  const hannCache = {};
+  const hann = L => hannCache[L] || (hannCache[L] = (() => { const w = new Float32Array(L); for (let i = 0; i < L; i++)w[i] = .5 - .5 * Math.cos(2 * Math.PI * (i + .5) / L); return w })());
+  const wac = (t, T) => { const u = t / T; return (1 - u) * (2 / 3 + Math.cos(2 * Math.PI * u) / 3) + Math.sin(2 * Math.PI * u) / (2 * Math.PI) };
+  function newPitch(a, L) {
+    const n = 1 << Math.ceil(Math.log2(2 * L)), F = getF(n), re = F.re, im = F.im, w = hann(L), half = n / 2;
+    for (let i = 0; i < n; i++) { re[i] = i < L ? ring[(a + i) & (RN - 1)] * w[i] : 0; im[i] = 0 }
+    F.f(re, im); for (let k = 0; k <= half; k++)PA[k] = Math.hypot(re[k], im[k]);
+    for (let i = 0; i < n; i++) { re[i] = i < L ? ring[(a - L + i) & (RN - 1)] * w[i] : 0; im[i] = 0 }
+    F.f(re, im); for (let k = 0; k <= half; k++)PB[k] = Math.hypot(re[k], im[k]);
+    const be = 1.1, kHi = Math.min(half, Math.round(5000 / (sr / n))), kLo = Math.round(25 / (sr / n));
+    let e = 0, ea = 0;
+    for (let k = 0; k < n; k++)im[k] = 0;
+    for (let k = 0; k <= half; k++) { const d = k >= kLo && k <= kHi ? Math.max(0, PA[k] - be * PB[k]) : 0; re[k] = d * d; e += d * d; if (k >= kLo && k <= kHi) ea += PA[k] * PA[k]; if (k && k < half) re[n - k] = d * d }
+    if (e <= 0) return null;
+    F.f(re, im);
+    const tMax = Math.min(Math.floor(L / 3), Math.floor(sr / 26)), tMin = Math.max(2, Math.floor(sr / 4500)), r0 = re[0];
+    for (let t = 0; t <= tMax + 1; t++)RN2[t] = Math.min(1.02, re[t] / r0 / wac(t, L));
+    let bt = -1, bs = -9;
+    const oc = .02;
+    for (let t = tMin; t <= tMax; t++) if (RN2[t] > RN2[t - 1] && RN2[t] >= RN2[t + 1] && RN2[t] > .3) {
+      const sc = RN2[t] - oc * Math.log2(t / tMin); if (sc > bs) { bs = sc; bt = t } }
+    if (bt < 0) return null;
+    // a shorter period that fits nearly as well is the real one (the longer is a multiple of it)
+    for (const dv of [4, 3, 2]) { const t0 = bt / dv; if (t0 < tMin) continue; let tb = -1, vb = -9;
+      for (let t = Math.max(tMin, Math.floor(t0 - 2)); t <= Math.ceil(t0 + 2); t++)if (RN2[t] > vb && RN2[t] >= RN2[t - 1] && RN2[t] >= RN2[t + 1]) { vb = RN2[t]; tb = t }
+      if (tb > 0 && vb >= .92 * RN2[bt]) { bt = tb; break } }
+    const p = RN2[bt - 1], q = RN2[bt], r = RN2[bt + 1], den = p + r - 2 * q, d = den ? (p - r) / (2 * den) : 0;
+    let f = sr / (bt + d);
+    if (f > 900) { // the spectral peak is finer than a handful of samples
+      const bin = sr / n, k0 = Math.round(f / bin), sp = Math.max(2, Math.round(k0 * .03)); let kk = 0, b = 0;
+      for (let j = k0 - sp; j <= k0 + sp; j++)if (j > 1 && j < half && PA[j] - PB[j] > b) { b = PA[j] - PB[j]; kk = j }
+      if (kk) { const P0 = Math.log(PA[kk - 1] + 1e-12), Q0 = Math.log(PA[kk] + 1e-12), R0 = Math.log(PA[kk + 1] + 1e-12), dd = P0 + R0 - 2 * Q0; f = (kk + (dd ? (P0 - R0) / (2 * dd) : 0)) * bin }
+    }
+    return { f, mf: 69 + 12 * Math.log2(f / 440), c: Math.min(1, q - .25 * (p - r) * d), tau: sr / f, dn: RN2[Math.min(tMax, Math.round(2 * sr / f))] || 0, L, nf: e / (ea + 1e-20) };
+  }
+  function onsetFrame() {
+    const a = pos - NO;
+    for (let i = 0; i < NO; i++) { ore[i] = ring[(a + i) & (RN - 1)] * wo[i]; oim[i] = 0 }
+    fo(ore, oim);
+    let sf = 0;
+    for (let k = 1; k <= KO; k++) {
+      const v = Math.log(1 + 2000 * Math.hypot(ore[k], oim[k]) / NO); cm[k] = v;
+      const pv = Math.max(pm[k - 1], pm[k], pm[k + 1]); if (v > pv) sf += v - pv
+    }
+    const t = pm; pm = cm; cm = t; return sf;
+  }
+  function blockRms(a, n) { let s = 0; for (let i = 0; i < n; i++) { const v = ring[(a + i) & (RN - 1)]; s += v * v } return Math.sqrt(s / n) }
+  // the attack's start inside the newest stretch: first 32-sample block that rises past half of the new level
+  function attackStart() {
+    const n = 32, nb = (NO + H) / n | 0, base = pos - nb * n, e = [];
+    for (let b = 0; b < nb; b++)e.push(blockRms(base + b * n, n));
+    const pk = Math.max(...e.slice(-H / n)), lo = Math.min(...e.slice(0, 4));
+    if (1) { let bj = -1, vj = 0; for (let b = 1; b < nb; b++) { const j = e[b] - Math.max(...e.slice(Math.max(0, b - 3), b)); if (j > vj) { vj = j; bj = b } } if (bj > 0) return base + (bj - 1) * n }
+    for (let b = 0; b < nb; b++)if (e[b] > lo + .5 * (pk - lo)) return base + Math.max(0, b - 1) * n;
+    return pos - H;
+  }
+  function step(strict) {
+    const out = { hits: [], end: false, tune: null, r: 0, f: 0, mf: null };
+    D.hop++;
+    const r = blockRms(pos - H, H); out.r = r;
+    D.noise = r < D.noise ? D.noise * .8 + r * .2 : D.noise * .999 + r * .001;
+    const gate = Math.max(.004, D.noise * 2.5);
+    if (r < gate) { if (++D.quiet > 10 && D.cur != null) { D.cur = null; out.end = true } } else D.quiet = 0;
+    if (fill < NO) return out;
+    const sf = onsetFrame();
+    const h = D.odh.slice().sort((a, b) => a - b), med = h.length ? h[h.length >> 1] : 0;
+    D.odh.push(sf); if (D.odh.length > 24) D.odh.shift();
+    const hopMs = H / sr * 1000;
+    if (r > gate && sf > Math.max(med * 1.6 + 2, 4) && pos - D.last > sr * .045) {
+      const s = attackStart();
+      // a stronger burst right after the first one is the same attack
+      if (!(D.on && pos - D.on.t < sr * .02 && D.on.dec == null)) D.on = { a: s, t: pos, sf, med, rd: [], rs: [], pre: blockRms(s - 1024, 1024), dec: null };
+      D.last = pos;
+    }
+    const on = D.on;
+    if (on) {
+      const L = pos - on.a;
+      on.rs.push(r);
+      if (L > sr * .3) D.on = null;
+      else if (L >= 320 * sr / 48000) {
+        const y = 0 ? readPitch(on.a + Math.max(0, L - 8192), Math.min(L, 8192)) : newPitch(on.a, Math.min(L, 8192));
+        on.rd.push(y);
+        const dec = on.dead ? null : decide(on, strict, L);
+        if (dec != null) { D.on = null; if (D.cur != null) out.end = true; D.cur = dec; out.hits.push(dec) }
+      }
+    }
+    // tuner: a slower steady reading over the last 4096 samples
+    if (D.hop % 6 == 0 && r > gate && fill >= 4096) {
+      const y = readPitch(pos - 4096, 4096);
+      if (y && y.c > .9) { const m = y.mf, n = Math.round(m); out.f = y.f; out.mf = m; if (Math.abs(m - n) < .45) { out.tune = n; out.cents = (m - n) * 100 } }
+    }
+    return out;
+  }
+  let FEATS = [];
+  function decide(on, strict, L) {
+    const rd = on.rd, n = strict ? 3 : 2;
+    if (!on.st) { const k = rd.slice(-3); if (k.length == 3 && k.every(q => q && q.c > .78) && Math.max(...k.map(q => q.mf)) - Math.min(...k.map(q => q.mf)) < .1) on.st = { m: Math.round(k[2].mf - D.off) } }
+    if (rd.length < n) return null;
+    const w = rd.slice(-n);
+    if (w.some(q => !q || q.c < (strict ? .86 : .8))) return null;
+    const ms = w.map(q => q.mf - D.off), lo = Math.min(...ms), hi = Math.max(...ms);
+    if (hi - lo > (strict ? .15 : .3)) return null;
+    let avg = ms.reduce((a, b) => a + b, 0) / ms.length, note = Math.round(avg);
+    // a later reading an octave (or 12th, two octaves) below an earlier steady one is the common period
+    // of this note and another sound mixed in; keep the earlier note
+    if (on.st && [12, 19, 24, 28, 31].includes(on.st.m - note) && 1) { avg += on.st.m - note; note = on.st.m }
+    if (Math.abs(avg - note) > .45 || note < 21 || note > 108) return null;
+    // enough sound since the attack to have seen the octave below (if there is one on the keyboard)
+    const tau = sr / (440 * 2 ** ((note - 69) / 12));
+    const need = (0 ? 2 : 3) * (note - 12 >= 21 ? 2 * tau : tau);
+    if (L < need) return null;
+    const T = L / sr * 1000;
+    if (strict) {
+      // envelope over whole pitch periods (so the waveform's own pulses don't count as wobble)
+      const Wn = Math.max(256, Math.round(tau * Math.ceil(384 / tau))), env = [];
+      for (let s0 = on.a; s0 + Wn <= pos; s0 += Wn >> 1) env.push(blockRms(s0, Wn));
+      if (env.length < 2) return null;
+      const e0 = Math.max(...env.slice(0, 3)), pk = Math.max(...env), grow = pk / e0, fade = env[env.length - 1] / pk;
+      let jag = 0; for (let k = 2; k < env.length; k++)jag = Math.max(jag, Math.abs(Math.log(env[k] / env[k - 1])) - Math.abs(Math.log(env[k - 1] / env[k - 2])));
+      const vr = rd.slice(-Math.max(3, rd.length >> 1)).filter(q => q && q.c > .8).map(q => q.mf), vsp = vr.length ? Math.max(...vr) - Math.min(...vr) : 9;
+      const frac = Math.abs(avg - note);
+      // pitch drift between the first and second half of the sound so far (a voice glides; a string doesn't)
+      const drift = (() => { const hl = (pos - on.a) >> 1; if (hl < 3 * tau) return 9; const y1 = readPitch(on.a, hl), y2 = readPitch(on.a + hl, hl);
+        return y1 && y2 && y1.c > .8 && y2.c > .8 ? Math.abs(y1.mf - y2.mf) : 9 })();
+      const att = (() => { const b = blockRms(on.a - Wn, Wn), a2 = Math.max(blockRms(on.a, Wn), blockRms(on.a + (Wn >> 2), Wn)); return a2 / (b + 1e-9) })(), nf = rd[rd.length - 1].nf;
+      // clearly a piano: strong attack, already fading, in tune -> no waiting
+      const fast = on.sf >= 0 && grow <= 1.04 && frac <= .2 && hi - lo <= .06 && vsp <= .03 && fade >= .6 && jag <= .25;
+      const sharpA = att >= 1.3 || on.sf >= 8 && nf >= .3;
+      if (!sharpA) {
+        // no clear hammer attack (a note under a ringing one, or a voice): watch it longer
+        if (T < 60) return null;
+        if (vsp > .02 || drift < 9 && drift > .08 || grow > 1.2 || fade < .55 || frac > .2) {  on.dead = 1; return null }
+      } else if (!fast) {
+        if (T < 70) return null;
+        if (grow > (on.sf >= 10 && frac <= .12 && vsp <= .04 ? 2 : 1.3) || fade < .45 || frac > (grow <= 1.05 && vsp <= .04 ? .45 : .3) || vsp > (note < 48 ? .2 : .08)) {  on.dead = 1; return null }
+      }
+    }
+    D.off = Math.max(-.5, Math.min(.5, D.off + .1 * (avg - note)));
+    return note;
+  }
+  let acc = 0;
+  return {
+    H, push(x, strict = true) {
+      const res = { hits: [], end: false, tune: null, r: 0, f: 0 };
+      for (let i = 0; i < x.length; i++) {
+        ring[pos & (RN - 1)] = x[i]; pos++; fill++;
+        if (++acc >= H) { acc = 0; const o = step(strict); res.hits.push(...o.hits); res.end = res.end || o.end; if (o.tune != null) { res.tune = o.tune; res.cents = o.cents; res.f = o.f } res.r = o.r }
+      }
+      return res;
+    }
+  };
+}
+function detect(t){
+ if(!M.on)return;
+ if(M.w&&M.ws!==(S.voice!==false)){M.ws=S.voice!==false;M.w.postMessage({strict:M.ws})}
+ if(M.tap)return;
+ // no audio worklet: feed whatever arrived since the last screen frame
+ if(!M.nd)M.nd=makeND(M.sr);
+ const n=Math.min(4096,Math.round((t-(M.lt||t))/1000*M.sr));M.lt=t;if(n<=0)return;
+ M.an.getFloatTimeDomainData(M.buf);detOut(M.nd.push(M.buf.subarray(4096-n),S.voice!==false))}
+function detOut(o){if(!M.on)return;
+ M.rms=o.r;
  if(o.end)micEnd();
  if(o.tune!=null){M.f=o.f;M.cents=o.cents;tunerShow(o.tune)}
- if(o.hit!=null)micHit(o.hit)}
+ for(const m of o.hits)micHit(m)}
 function micHit(m){if(now()<M.mute)return;{const x=kx(m);if(x!=null&&view=='free')RINGS.push({x,y:L.hitY,l:1})}$('#hear').textContent=nm(m);micEnd();if(view=='free'){reveal(m);FB.push({m,s:T,e:null,mic:1});flash(m,'mic');rec(m,null)}else{flash(m,'mic');input(m,'mic')}}
 function micEnd(){for(const b of FB)if(b.mic&&b.e===null)b.e=T}
 const now=()=>performance.now();
