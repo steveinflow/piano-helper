@@ -130,6 +130,12 @@ svg{display:block}
 .card .acts{display:grid;gap:10px;margin-top:18px}
 .tog{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;width:100%;text-align:left;border-bottom:1px solid rgba(255,255,255,.08);padding:6px 0}
 .tog:disabled{opacity:.45}
+#scbox.ph{pointer-events:auto;cursor:pointer}
+#phg{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:14px}
+.phc{text-align:left;padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid var(--line);color:inherit;font:inherit;font-size:15px;line-height:1.3;min-height:56px}
+.phc b{display:block;font-size:12.5px;font-weight:600;color:var(--dim)}
+.phc.done b::after{content:'  ✓';color:#6fe3b0}
+.phc[aria-current=true]{background:#f8efdd;color:#1d1230}.phc[aria-current=true] b{color:#5b4a73}
 .tog small{display:block;color:var(--dim);font-size:13px;line-height:1.25}
 .sw{flex:none;width:48px;height:28px;border-radius:14px;background:rgba(255,255,255,.2);position:relative;transition:background .2s}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}
@@ -230,7 +236,8 @@ svg{display:block}
  <button class="tog" role="switch" id="tFull"><span>Full screen lessons<small>Hides the browser bars while you play</small></span><span class="sw"></span></button>
  <p style="font-size:13px;margin:14px 0 0">Songs are public domain melodies, one note at a time. On a computer the letter keys A to K play notes too.</p></div></div>
 <div class="sheet low" id="sAll" hidden><div class="card wide"><div class="rowh"><h3>All songs</h3><button class="pill" data-close>Close</button></div><div id="allg"></div></div></div>
-<div id="sPause" role="dialog" aria-label="Paused" hidden><p><b>Paused</b><span id="pInfo"></span></p><div class="pb"><button class="go" id="resume">Resume</button><button class="sec" id="restart">Start over</button><button class="sec" id="pSpd"></button><button class="sec" id="toSongs">Songs</button></div></div>
+<div id="sPause" role="dialog" aria-label="Paused" hidden><p><b>Paused</b><span id="pInfo"></span></p><div class="pb"><button class="go" id="resume">Resume</button><button class="sec" id="restart">Start over</button><button class="sec" id="pSpd"></button><button class="sec" id="pPh" hidden>Phrases</button><button class="sec" id="toSongs">Songs</button></div></div>
+<div class="sheet low" id="sPh" hidden><div class="card wide"><div class="rowh"><h3>Pick a phrase</h3><button class="pill" id="phX">Close</button></div><button class="tog" role="switch" id="tLoop"><span>Repeat this phrase<small>Stay on one phrase instead of moving on</small></span><span class="sw"></span></button><div id="phg"></div></div></div>
 <div class="sheet" id="sRes" hidden><div class="card"><div class="bigstars" id="bstars"></div><div id="acc">0%</div><p id="rMsg">notes right</p><div class="stats" id="stats"></div><div class="rtx" id="rtx"></div><div class="acts"><button class="go" id="again">Play again</button><button class="sec" id="rSongs">Choose another song</button></div></div></div>
 <div class="sheet" id="sMic" hidden><div class="card"><h3>Microphone is blocked</h3><p>In Chrome, tap the icon left of the web address, open Permissions, allow the microphone for this site, then reload. Every song still works with the on-screen keys.</p><p>Inside the Claude app the microphone is always blocked. Open https://steveinflow.github.io/piano-helper/ in Chrome instead.</p><div class="acts"><button class="go" data-close>Use the on-screen keys</button></div></div></div>
 <div id="toast" role="status"></div>
@@ -813,6 +820,9 @@ class Game{
     play it at your own pace, and it comes round again until you get through it with no wrong note. */
  phrases(){let a=0;return[...this.s.ph].map(c=>[a,a+=+c])}
  /* runs the phrase steps; true while it has the song in hand, false to let the lesson run as usual */
+ /* jump to phrase i: what comes before it counts as played, it and what follows are fresh */
+ goPhrase(i){const N=this.notes,a=this.ph[i][0];N.forEach((u,j)=>{for(const n of u.b?[u,u.b]:[u]){n.st=j<a?1:0;n.hT=0;n.mic=false}});
+  this.idx=a;this.pi=i;this.tries=0;this.stage='start';this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;this.run=true;stopDemo()}
  phrase(dt){const N=this.notes,P=this.ph[this.pi];if(!P)return false;const[a,b]=P,lead=1.1;
   if(this.stage=='start'){this.stage='listen';this.pos=N[a].t-.7;this.li=a;toast('Listen: phrase '+(this.pi+1)+' of '+this.ph.length);return true}
   if(this.stage=='listen'){this.pos+=dt;
@@ -822,7 +832,9 @@ class Game{
   if(this.stage=='wait'){this.tw-=dt;if(this.tw<=0)this.stage=this.next;return true}
   if(this.idx<b)return false;
   const w=this.wrong-this.w0,x=L?L.x+L.w/2:CW/2,y=L?L.hitY:0;
-  if(!w){this.pi++;this.tries=0;TX.push({x,y:y-40,t:this.pi<this.ph.length?'Phrase '+this.pi+' done!':'Every phrase done!',l:1.4,c:GOLD});
+  if(!w&&this.loop){(this.done||(this.done=new Set)).add(this.pi);for(let i=a;i<b;i++)for(const n of N[i].b?[N[i],N[i].b]:[N[i]]){n.st=0;n.hT=0;n.mic=false}this.idx=a;this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;
+   TX.push({x,y:y-40,t:'Clean! Once more',l:1.4,c:GOLD});this.stage='wait';this.tw=1;this.next='play';this.pos=N[a].t-lead;this.w0=this.wrong;return true}
+  if(!w){(this.done||(this.done=new Set)).add(this.pi);this.pi++;this.tries=0;TX.push({x,y:y-40,t:this.pi<this.ph.length?'Phrase '+this.pi+' done!':'Every phrase done!',l:1.4,c:GOLD});
    if(this.pi>=this.ph.length)return false;this.stage='wait';this.tw=.9;this.next='start';return true}
   this.tries++;for(let i=a;i<b;i++)for(const n of N[i].b?[N[i],N[i].b]:[N[i]]){n.st=0;n.hT=0;n.mic=false}this.idx=a;this.clean=true;this.skip=null;this.last=null;this.hl=this.hr=0;
   TX.push({x,y:y-60,t:'Again: '+w+(w>1?' wrong notes':' wrong note'),l:1.6,bad:1});
@@ -1162,7 +1174,7 @@ function hud(){
  $('#mL').disabled=!!INTRO||SCRT<=0;$('#mR').disabled=!!INTRO||SCRT>=52-VW;
  $('#cue').hidden=!n||!!INTRO||!!(G&&G.away);const ht=Math.round($('#hud').getBoundingClientRect().bottom+6)+'px';if(ht!=HTK){HTK=ht;document.documentElement.style.setProperty('--ht',ht);$('#stage').style.top=ht}
  if(!pl)return;$('#prog').style.transform='scaleX('+Math.max(0,Math.min(1,G.pos/G.end))+')';
- $('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Watching':G.ph?'phrase '+Math.min(G.pi+1,G.ph.length)+' of '+G.ph.length:G.streak>1?G.streak+' in a row':'score'}
+ $('#scbox').classList.toggle('ph',!!G.ph);$('#score').textContent=G.mode=='demo'?'':G.score.toLocaleString();$('#streak').textContent=G.mode=='demo'?'Watching':G.ph?'phrase '+Math.min(G.pi+1,G.ph.length)+' of '+G.ph.length+(G.loop?' ↻':'')+' ▾':G.streak>1?G.streak+' in a row':'score'}
 function tunerShow(m){if(view!='free'||REC)return;$('#tn').textContent=nm(m);$('#tf').textContent=M.f.toFixed(1)+' Hz · '+(M.cents>0?'+':'')+Math.round(M.cents)+' cents';$('#needle').style.transform=`translateX(${Math.max(-50,Math.min(50,M.cents))/50*(($('.meter').clientWidth/2)-6)}px)`}
 function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2800)}
 function show(s){$(s).hidden=false}function hide(s){$(s).hidden=true}
@@ -1182,7 +1194,7 @@ $('#rdB').onclick=()=>{audio();if(INTRO&&!paused)ready()};
 function startGame(quick){audio();REC=false;clearTR();fsOn();const s=byId(S.song),mode=S.mode=='watch'?'demo':S.mode=='phrase'?'learn':S.mode;warm(s.p.notes.flatMap(n=>n.b?[n.m,n.b.m]:[n.m]));
  G=new Game(s,mode,S.speed,S.mode=='phrase');if(mode=='demo')G.loud=true;FB.length=0;$('#title').textContent=s.title;setView('play');hide('#sRes');hide('#sPause');paused=false;beginIntro(quick);wake();}
 function openFree(r){audio();fsOn();G=null;FB.length=0;REC=r;clearTR();setView('free');$('#title').textContent=r?'Transcribe':'Free play';wake();if(r&&!M.on&&M.state!='blocked')micOn();if(!r)toast('Swipe above the keys to move along the piano.');warm([60,62,64,65,67,69,71,72,61,63,66,68,70])}
-function togglePause(){if(view!='play'||!G||!G.run)return;paused=!paused;$('#play').classList.toggle('paused',paused);if(INTRO)introStep(0);if(paused){$('#pInfo').textContent=Math.round(Math.max(0,Math.min(1,G.pos/G.end))*100)+'% through';stopDemo();show('#sPause')}else hide('#sPause')}
+function togglePause(){if(view!='play'||!G||!G.run||!$('#sPh').hidden)return;paused=!paused;$('#pPh').hidden=!G.ph;$('#play').classList.toggle('paused',paused);if(INTRO)introStep(0);if(paused){$('#pInfo').textContent=Math.round(Math.max(0,Math.min(1,G.pos/G.end))*100)+'% through';stopDemo();show('#sPause')}else hide('#sPause')}
 function results(g){
  const tot=g.hits+g.wrong+g.miss;const acc=tot?Math.round(g.hits/tot*100):0;
  if(g.mode=='demo'){$('#acc').textContent='Your turn';$('#rMsg').textContent='You heard how it goes. Now try it at your own pace.';$('#stats').innerHTML='';$('#rtx').textContent='';$('#bstars').innerHTML='';$('#again').textContent='Start lesson';$('#again').dataset.learn='1';show('#sRes');return}
@@ -1241,6 +1253,18 @@ function start(d){if(d&&d.song)S.song=d.song;if(d&&d.mode)S.mode=d.mode;
 window.claude?.hot?.snapshot?.(()=>({song:S.song,mode:S.mode}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 if(location.hostname.endsWith('github.io')&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* choosing the phrase to practise: tap "phrase 2 of 6" at the top, or Phrases in the pause bar */
+let PHP=false;
+function openPh(){if(view!='play'||!G||!G.ph)return;PHP=paused;if(!paused){paused=true;stopDemo()}
+ const g=$('#phg');g.textContent='';G.ph.forEach(([a,b],i)=>{const c=document.createElement('button');c.className='phc'+(G.done&&G.done.has(i)?' done':'');c.setAttribute('aria-current',i==Math.min(G.pi,G.ph.length-1));
+  const h=document.createElement('b');h.textContent='Phrase '+(i+1);c.appendChild(h);c.appendChild(document.createTextNode(G.notes.slice(a,b).map(n=>pc(n.m)).join(' ')));c.onclick=()=>pickPh(i);g.appendChild(c)});
+ $('#tLoop').setAttribute('aria-checked',!!G.loop);show('#sPh')}
+function closePh(){if($('#sPh').hidden&&!PHP)return;hide('#sPh');if(!PHP)paused=false}
+function pickPh(i){hide('#sPh');G.goPhrase(i);PHP=false;paused=false;hide('#sPause');$('#play').classList.remove('paused');CUE='-'}
+$('#scbox').onclick=openPh;$('#pPh').onclick=openPh;$('#phX').onclick=closePh;
+$('#sPh').addEventListener('click',e=>{if(e.target==$('#sPh'))closePh()});
+$('#tLoop').onclick=()=>{if(!G)return;G.loop=!G.loop;$('#tLoop').setAttribute('aria-checked',G.loop)};
+
 }
 </script>
 </body>
